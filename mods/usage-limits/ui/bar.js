@@ -1,11 +1,9 @@
 import { div, svg } from "gpui-kit";
-import { HoverCard, h_flex } from "gpui-base";
-import { DIMMED, ICON_SIZE, activeAccountDot, divider, levelColor, limitNumberColor, modIcon, providerIcon, sessionNumberColor, usageBar } from "./kit.js";
+import { h_flex, v_flex, Popover } from "gpui-base";
+import { DIMMED, ICON_SIZE, activeAccountDot, divider, levelColor, limitNumberColor, modIcon, providerIcon, usageBar } from "./kit.js";
 import { DENSITY } from "../lib/view.js";
-import { PANEL_CLOSE_DELAY_MS } from "../lib/mod.js";
 
 const BAR_W = 30;
-const PANEL_OPEN_DELAY_MS = 350;
 
 const ACCOUNT_TAG_GAP = 4;
 
@@ -43,25 +41,8 @@ function providerGroup(g, density, t) {
     .when(g.spend != null, (e) => e.child(spendSegment(g.spend, t, muted)));
 }
 
-function sessionSegment(n, density, t) {
-  return h_flex().gap(5).items_center().flex_none()
-    .when(n.label != null, (e) => e.child(label(n.label, t)))
-    .when(n.icon != null, (e) => e.child(svg(modIcon(n.icon)).size(ICON_SIZE).text_color(t.dim)))
-    .when(n.fill != null && density === DENSITY.FULL, (e) => e.child(usageBar(BAR_W, n.fill, null, levelColor(n.level, t), t)))
-    .child(div().whitespace_nowrap().text_color(n.fill != null ? levelColor(n.level, t) : sessionNumberColor(n.level, n.text, t)).child(n.text));
-}
-
-function sessionNumbers(numbers, density, t) {
-  return h_flex().gap(density === DENSITY.FULL ? 10 : 8).items_center().flex_none()
-    .children(numbers.map((n) => sessionSegment(n, density, t)));
-}
-
-function limitsTrigger({ model, numbers, density, onHover }, t) {
-  const content = h_flex().id("ul-content").gap(14).items_center().flex_none().on_hover(onHover);
-  if (numbers.length) {
-    content.child(sessionNumbers(numbers, density, t));
-    if (!model.empty) content.child(divider(t));
-  }
+function limitsTrigger({ model, density }, t) {
+  const content = h_flex().id("ul-content").gap(14).items_center().flex_none();
   if (model.empty) content.child(div().id("ul-empty").child(svg(modIcon("gauge")).size(14)));
   model.groups.forEach((g, i) => {
     if (i > 0) content.child(divider(t));
@@ -74,7 +55,8 @@ export function statusBar(bar, t) {
   return h_flex().id("root").size_full().px(12).items_center().justify_end().overflow_hidden()
     .bg(t.chrome).when(bar.border !== false, (e) => e.border_t(1).border_color(t.border)).text_size(11.8).text_color(t.muted)
     .on_size_change(bar.onResize)
-    .child(HoverCard.new("ul-panel").anchor("bottom_right").open_delay(PANEL_OPEN_DELAY_MS).close_delay(PANEL_CLOSE_DELAY_MS)
-      .trigger(limitsTrigger(bar, t))
-      .content(bar.panel));
+    .child(Popover.new("ul-usage").anchor("bottom_right").open(bar.open)
+      .on_open_change(bar.onOpen)
+      .trigger(limitsTrigger(bar, t).cursor_pointer().tooltip("Usage"))
+      .when(bar.open, (e) => e.content(v_flex().child(bar.panel).child(div().h(12).flex_none()))));
 }

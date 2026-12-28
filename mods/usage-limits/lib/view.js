@@ -169,13 +169,7 @@ export function cardModel(states, now, providers = PROVIDERS, prefs = effectiveP
   return { groups, empty: groups.length === 0, arrows: groups.length >= 3 };
 }
 
-export const PANEL = { LIMITS: "limits", SETTINGS: "settings" };
-
 export const closedSinceLeft = (leftAt, nowMs, closeDelay) => leftAt != null && nowMs - leftAt > closeDelay;
-
-export function panelOnEnter(panel, leftAt, nowMs, closeDelay) {
-  return closedSinceLeft(leftAt, nowMs, closeDelay) ? PANEL.LIMITS : panel;
-}
 
 export function hoveredAfter(hovered, id, on) {
   if (on) return id;

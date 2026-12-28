@@ -82,18 +82,18 @@ export class Topbar {
     });
   }
 
-  filesButton(th) {
+  panelButton(id, glyph, label, th) {
     const panel = find(layout(), "panel");
-    const active = panel && !panel.hidden && panel.active === "files";
-    return h_flex().id("mode-files").h(26).px(8).gap(5).items_center().rounded(6).cursor_pointer()
+    const active = panel && !panel.hidden && panel.active === id;
+    return h_flex().id(`mode-${id}`).tooltip(label).h(26).px(8).gap(5).items_center().rounded(6).cursor_pointer()
       .bg(active ? th.background : th.raised).text_color(active ? th.foreground : th.dim)
       .when(active, (el) => el.shadow_sm())
       .hover((s) => s.text_color(th.foreground)).on_mouse_down("left", stop)
       .on_click(() => {
         if (active) run("layout.hide", { id: "panel" });
-        else { run("layout.select", { stack: "panel", child: "files" }); run("layout.show", { id: "panel" }); }
+        else { run("layout.select", { stack: "panel", child: id }); run("layout.show", { id: "panel" }); }
       })
-      .child(icon("folder", 14));
+      .child(icon(glyph, 14));
   }
 
   prChip(pr, th) {
@@ -151,7 +151,7 @@ export class Topbar {
           .child(icon("git-branch", 13)).child(div().truncate().child(branch)))))
       .when(Boolean(pr), (el) => el.child(this.prChip(pr, th)))
       .child(h_flex().p(3).gap(2).rounded(8).bg(th.raised)
-        .child(this.filesButton(th))
+        .child(this.panelButton("files", "folder", t("files"), th))
         .child(h_flex().id("mode-changes").h(26).px(8).gap(5).items_center().rounded(6).cursor_pointer()
           .text_color(th.muted).hover((s) => s.bg(th.hover)).on_mouse_down("left", stop)
           .tooltip(t("changes")).on_click(() => openDiffDialog())

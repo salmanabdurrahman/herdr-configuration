@@ -83,6 +83,7 @@
 !/mods/usage-limits/helpers/
 !/mods/usage-limits/helpers/*.sh
 !/mods/usage-limits/helpers/codex-session.py
+!/mods/usage-limits/helpers/router-usage.py
 !/mods/usage-limits/helpers/awk/
 !/mods/usage-limits/helpers/awk/*.awk
 !/mods/usage-limits/helpers/opencode/

@@ -1,51 +1,54 @@
 import { View } from "gpui-kit";
-import { checking, focused, props, setShared, shared, theme, window } from "herdr";
-import { activeAccountId, claudeConfigDirs, marksActiveAccount, providersFor } from "./providers/index.js";
+import { checking, closeOverlay, props, setShared, shared, theme, window } from "herdr";
+import { providersFor } from "./providers/index.js";
 import { KEY_PREFS, KEY_REFRESH, KEY_STATE, nowS, refreshCooling, states, viewActions } from "./actions.js";
-import { runProviderHelper, readTerminalSession } from "./io/helpers.js";
-import { PANEL, barModel, cardModel, chooseDensity, sessionNumbersWidth, wanted } from "./lib/view.js";
-import { effectivePrefs, inPanel } from "./lib/prefs.js";
-import { sessionOnBar, sessionView } from "./lib/session.js";
+import { runProviderHelper, readRouterUsage } from "./io/helpers.js";
+import { barModel, cardModel, chooseDensity, wanted } from "./lib/view.js";
+import { effectivePrefs } from "./lib/prefs.js";
 import { NEVER_FETCHED, crashedState, fetchedState } from "./lib/fetch-state.js";
 import { statusBar } from "./ui/bar.js";
 import { limitsPanel } from "./ui/panel.js";
+import { mergeRouterQuota } from "./lib/router.js";
 import { settingsPanel } from "./ui/settings.js";
 
 const FETCH_EVERY_S = 60;
 const NOT_INSTALLED_FETCH_EVERY_S = 60 * 60;
 const TICK_MS = 60 * 1000;
 const BAR_PADDING_W = 24;
+const ROUTER_REFRESH_S = 300;
+const ROUTER_MANUAL_COOLDOWN_S = 30;
+const KEY_ROUTER_CACHE = "usage-limits.router-quota";
+let routerInFlight = false;
+let lastRouterAttempt = null;
 const KEY_AGY_ACCOUNTS = "agy-accounts.v1";
-
-const sessionWanted = (prefs) => inPanel(prefs, "session") || prefs.sessionOnBar.length > 0;
-
-function panelIsEmpty(view, panel, session, prefs) {
-  const sessionPending = inPanel(prefs, "session") && (view.sessionChoices || view.sessionManual);
-  return panel.empty && !session && !sessionPending;
-}
 
 export default class UsageLimits extends View {
   init(_props, cx) {
-    Object.assign(this, {
-      width: 0, panel: PANEL.LIMITS, leftAtMs: null, hovered: null,
-      providers: providersFor(props()), activeAccount: null,
-      terminal: null, session: null, sessionReadAtMs: 0, sessionBusy: false, sessionChoices: null,
-      sessionChoosing: false, sessionManual: false, sessionRevision: 0,
-      lastFetchAtS: {}, fetching: {}, pendingRefresh: {}, unwanted: {},
-      syncPending: false,
-    });
+    const p = props();
+    this.settingsPage = p?.page === "settings";
+    this.source = this.settingsPage ? p.source : p;
+    this.providers = providersFor(this.source);
     this.act = viewActions(this);
-    this.sessionWas = sessionWanted(this.prefs());
+    if (this.settingsPage) return;
+    Object.assign(this, {
+      width: 0, usageOpen: false,
+      lastFetchAtS: {}, fetching: {}, pendingRefresh: {},
+    });
     this.seenRefresh = shared(KEY_REFRESH) ?? 0;
     this.seenAgyEmail = states().agy?.accountEmail ?? null;
     this.agyRevision = 0;
     if (checking()) return;
     this.tick(cx, true);
     cx.timer.every(TICK_MS, (next) => this.tick(next, false));
+    cx.timer.every(1000, (next) => {
+      if (window()?.visible === false) return;
+      this.fetchNewlyWanted(next, this.prefs());
+      if (this.usageOpen) this.refreshRouter(next);
+    });
   }
 
   prefs() {
-    return effectivePrefs(shared(KEY_PREFS), props());
+    return effectivePrefs(shared(KEY_PREFS), this.source);
   }
 
   syncAgyAccount() {
@@ -80,7 +83,6 @@ export default class UsageLimits extends View {
         this.fetch(p, cx, { force: refreshRequested || (accountChanged && p.id === "agy") });
       }
     }
-    this.readSession(cx);
     cx.notify();
   }
 
@@ -114,63 +116,18 @@ export default class UsageLimits extends View {
     });
   }
 
-  forgetSession() {
-    this.session = null;
-    this.sessionChoices = null;
-    this.activeAccount = null;
-  }
-
-  readSession(cx) {
-    const numbers = sessionWanted(this.prefs());
-    if (!numbers && !marksActiveAccount(this.providers)) return this.forgetSession();
-    if (this.sessionBusy) return undefined;
-    const { terminal, sessionRevision } = this;
-    this.sessionReadAtMs = Date.now();
-    if (!terminal) return this.forgetSession();
-    this.sessionBusy = true;
-    cx.spawn(async (later) => {
-      const read = await readTerminalSession(terminal, { claudeDirs: claudeConfigDirs(this.providers), numbers });
-      this.sessionBusy = false;
-      if (terminal !== this.terminal || sessionRevision !== this.sessionRevision) return this.readSession(later);
-      const keep = sessionWanted(this.prefs());
-      this.session = keep ? read.session : null;
-      this.sessionChoices = keep ? read.choices : null;
-      this.sessionManual = read.manual;
-      this.activeAccount = activeAccountId(this.providers, read.account);
-      return later.notify();
-    });
-    return undefined;
-  }
-
-  followFocus(cx, prefs) {
-    const focus = focused();
-    const terminal = focus?.terminal ?? focus?.agent ?? null;
-    const wantedNow = sessionWanted(prefs);
-    if (terminal !== this.terminal) {
-      Object.assign(this, { terminal, session: null, sessionChoices: null, sessionChoosing: false, sessionManual: false, activeAccount: null });
-      this.readSession(cx);
-    } else if (wantedNow && !this.sessionWas) {
-      this.readSession(cx);
-    }
-    this.sessionWas = wantedNow;
-  }
-
   fetchNewlyWanted(cx, prefs) {
     const accountChanged = this.syncAgyAccount();
     const st = states();
     const want = this.providers.filter((p) => wanted(prefs, p, st, this.providers));
-    const triggered = new Set();
+    const asked = shared(KEY_REFRESH) ?? 0;
+    const refresh = asked !== this.seenRefresh;
+    this.seenRefresh = asked;
     for (const p of want) {
-      if (this.unwanted[p.id] || (accountChanged && p.id === "agy")) {
-        triggered.add(p.id);
-        this.fetch(p, cx, { force: accountChanged && p.id === "agy" });
-      }
+      const force = refresh || accountChanged && p.id === "agy";
+      if (force || this.unwanted?.[p.id]) this.fetch(p, cx, { force });
     }
     this.unwanted = Object.fromEntries(this.providers.filter((p) => !want.includes(p)).map((p) => [p.id, true]));
-    const asked = shared(KEY_REFRESH) ?? 0;
-    if (asked === this.seenRefresh) return;
-    this.seenRefresh = asked;
-    for (const p of want) if (!triggered.has(p.id)) this.fetch(p, cx, { force: true });
   }
 
   visibleStates() {
@@ -186,34 +143,58 @@ export default class UsageLimits extends View {
 
   drawPanel(t, prefs) {
     const st = this.visibleStates();
-    const panel = cardModel(st, nowS(), this.providers, prefs, this.activeAccount);
-    const session = inPanel(prefs, "session") ? sessionView(this.session?.data, this.session?.title) : null;
-    const empty = panelIsEmpty(this, panel, session, prefs);
+    const panel = cardModel(st, nowS(), this.providers, prefs);
     const draw = {
       t, act: this.act, prefs, providers: this.providers, hovered: this.hovered, cooling: refreshCooling(),
-      choosing: this.sessionChoosing, choices: this.sessionChoices, manual: this.sessionManual,
+      router: shared(KEY_ROUTER_CACHE), routerLoading: this.routerLoading, routerError: this.routerError,
+      close: (cx) => this.setUsageOpen(false, cx),
+      refreshRouter: (cx) => this.refreshRouter(cx, true),
     };
-    return empty || this.panel === PANEL.SETTINGS ? settingsPanel(!empty, st, draw) : limitsPanel(panel, session, draw);
+    return limitsPanel(panel, draw);
+  }
+
+  setUsageOpen(open, cx) {
+    this.usageOpen = open;
+    if (!open) this.hovered = null;
+    cx.notify();
+    if (open) this.refreshRouter(cx);
+  }
+
+  refreshRouter(cx, manual = false) {
+    if (checking() || !this.usageOpen || routerInFlight || window()?.visible === false) return;
+    const now = nowS();
+    const last = Math.max(shared(KEY_ROUTER_CACHE)?.at ?? 0, lastRouterAttempt ?? 0);
+    if (manual ? lastRouterAttempt != null && now - lastRouterAttempt < ROUTER_MANUAL_COOLDOWN_S : now - last < ROUTER_REFRESH_S) return;
+    this.routerLoading = routerInFlight = true;
+    lastRouterAttempt = now;
+    this.routerError = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const result = await readRouterUsage();
+        this.routerError = result.error ?? result.warning ?? null;
+        if (!result.error && Array.isArray(result.accounts)) {
+          setShared(KEY_ROUTER_CACHE, mergeRouterQuota(shared(KEY_ROUTER_CACHE), result));
+        }
+      } catch { this.routerError = "Could not read local 9router quota."; }
+      finally { this.routerLoading = routerInFlight = false; cx.notify(); }
+    });
   }
 
   render(cx) {
     const prefs = this.prefs();
-    if (!checking() && !this.syncPending) {
-      this.syncPending = true;
-      cx.spawn(async (later) => {
-        this.syncPending = false;
-        const latest = this.prefs();
-        this.followFocus(later, latest);
-        this.fetchNewlyWanted(later, latest);
-      });
+    if (this.settingsPage) {
+      return settingsPanel(this.visibleStates(), { t: theme(), act: this.act, prefs, providers: this.providers },
+        () => closeOverlay(props().overlay));
     }
     const t = theme();
-    const model = barModel(this.visibleStates(), prefs, nowS(), this.providers, this.activeAccount);
-    const numbers = sessionOnBar(this.session?.data, prefs);
-    const room = this.width ? this.width - BAR_PADDING_W - sessionNumbersWidth(numbers) : Infinity;
+    const model = barModel(this.visibleStates(), prefs, nowS(), this.providers);
+    const room = this.width ? this.width - BAR_PADDING_W : Infinity;
     return statusBar({
-      model, numbers, density: chooseDensity(model, room, prefs.showBars), border: props()?.border,
-      panel: this.drawPanel(t, prefs), onResize: this.act.resize, onHover: this.act.hover,
+      model, density: chooseDensity(model, room, prefs.showBars), border: props()?.border,
+      onResize: this.act.resize, open: this.usageOpen,
+      onOpen: (open, cx) => this.setUsageOpen(open, cx),
+      panel: this.usageOpen ? this.drawPanel(t, prefs) : null,
     }, t);
   }
 }

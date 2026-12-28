@@ -1,14 +1,12 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { SESSION_TITLE, iconButton, providerIcon, rule } from "./kit.js";
-import { panelShell } from "./panel.js";
-import { inPanel, isOnBar } from "../lib/prefs.js";
+import { iconButton, providerIcon, rule } from "./kit.js";
+import { inPanel } from "../lib/prefs.js";
 import { settingsRows } from "../lib/settings.js";
 
 const PANEL_BOX_W = 40;
 const WINDOW_INDENT = 21;
-const SESSION_NUMBERS = ["Context", "Calls", "Compactions"];
-const DATA_NOTE = "Data: claude, codex, agy, opencode, opencode go and pi, from their local files and OpenCode's usage endpoint.";
+const DATA_NOTE = "Data comes from local provider files and usage APIs.";
 
 function checkBox(on, t) {
   return div().size(13).rounded(3).border(1).border_color(on ? t.accent : t.input).bg(on ? t.accent : t.popover)
@@ -59,35 +57,24 @@ function providerChecks(row, act, t) {
   return [head, ...windows];
 }
 
-function header(canGoBack, act, t) {
+function header(close, t) {
   return h_flex().gap(6).items_center().h(24)
-    .when(canGoBack, (e) => e.child(iconButton({ id: "ul-back", icon: "back", label: "Back to limits", enabled: true, onClick: (cx) => act.show("limits", cx) }, t)))
+    .child(iconButton({ id: "ul-back", icon: "back", label: "Close usage settings", enabled: true, onClick: close }, t))
     .child(div().font_semibold().child("Settings"));
 }
 
-function sessionChecks(prefs, act, t) {
-  return v_flex().flex_none().gap(1)
-    .child(h_flex().items_center().pb(3)
-      .child(div().flex_1().font_semibold().child(SESSION_TITLE))
-      .child(panelBox({ id: "panel-session", on: inPanel(prefs, "session"), onToggle: () => act.togglePanel("session") }, t)))
-    .children(SESSION_NUMBERS.map((name) => {
-      const id = name.toLowerCase();
-      return check({ id: `s-${id}`, on: isOnBar(prefs, id), label: [text(name, t.foreground)], onToggle: () => act.toggleOnBar(id) }, t);
-    }));
-}
-
-export function settingsPanel(canGoBack, states, panel) {
+export function settingsPanel(states, panel, close) {
   const { t, act, prefs } = panel;
-  return panelShell(panel)
-    .child(header(canGoBack, act, t).flex_none())
-    .child(h_flex().flex_none().items_center().text_size(11).text_color(t.dim)
-      .child(div().child("Bar")).child(div().flex_1()).child(div().child("Panel")))
-    .child(v_flex().flex_none().gap(1).children(settingsRows(prefs, states, panel.providers).flatMap((row) => providerChecks(row, act, t))))
-    .child(rule(t))
-    .child(check({ id: "opt-reset-time", on: prefs.showResetTime, label: [text("Always show time to reset", t.foreground)], onToggle: act.toggleResetTime }, t).flex_none())
-    .child(check({ id: "opt-bars", on: prefs.showBars, label: [text("Show bars", t.foreground)], onToggle: act.toggleBars }, t).flex_none())
-    .child(check({ id: "opt-remaining", on: prefs.showRemaining, label: [text("Show remaining quota", t.foreground)], onToggle: act.toggleShowRemaining }, t).flex_none())
-    .child(rule(t))
-    .child(sessionChecks(prefs, act, t))
-    .child(div().flex_none().text_size(10.5).text_color(t.dim).child(DATA_NOTE));
+  return v_flex().w_full().min_h(0).bg(t.popover).text_color(t.foreground).text_size(12)
+    .child(header(close, t).flex_none().px(12).h(40).border_b(1).border_color(t.border))
+    .child(v_flex().id("ul-settings-body").min_h(0).p(12).gap(10).overflow_y_scrollbar()
+      .child(h_flex().flex_none().items_center().text_size(11).text_color(t.dim)
+        .child(div().child("Bar")).child(div().flex_1()).child(div().child("Panel")))
+      .child(v_flex().flex_none().gap(1).children(settingsRows(prefs, states, panel.providers).flatMap((row) => providerChecks(row, act, t))))
+      .child(rule(t))
+      .child(check({ id: "opt-reset-time", on: prefs.showResetTime, label: [text("Always show time to reset", t.foreground)], onToggle: act.toggleResetTime }, t).flex_none())
+      .child(check({ id: "opt-bars", on: prefs.showBars, label: [text("Show bars", t.foreground)], onToggle: act.toggleBars }, t).flex_none())
+      .child(check({ id: "opt-remaining", on: prefs.showRemaining, label: [text("Show remaining quota", t.foreground)], onToggle: act.toggleShowRemaining }, t).flex_none())
+      .child(rule(t))
+      .child(div().flex_none().text_size(10.5).text_color(t.dim).child(DATA_NOTE)));
 }

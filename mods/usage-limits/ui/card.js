@@ -44,8 +44,8 @@ function header(g, arrows, panel) {
   return h_flex().id(`ul-head-${id}`).gap(6).items_center().cursor_pointer()
     .on_hover((on, cx) => act.hoverHeader(id, on, cx))
     .on_click((_e, cx) => act.fold(id, cx))
-    .child(providerIcon(id, g.icon, t.foreground))
-    .child(div().flex_none().font_semibold().child(g.name))
+    .child(providerIcon(g.iconId ?? id, g.icon, t.foreground))
+    .child(div().min_w(0).truncate().font_semibold().child(g.name))
     .when(g.plan != null, (e) => e.child(div().flex_none().px(5).rounded(4).bg(t.raised).text_size(10).text_color(t.accent).child(g.plan)))
     .when(g.active === true, (e) => e.child(thisSession(g.folded, t)))
     .when(g.folded || arrows || panel.hovered === id, (e) => e.child(svg(modIcon(arrow)).size(12).text_color(t.dim)));

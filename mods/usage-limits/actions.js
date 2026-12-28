@@ -1,70 +1,19 @@
-import { setShared, shared } from "herdr";
-import { PANEL_CLOSE_DELAY_MS } from "./lib/mod.js";
-import { KEY_BINDINGS } from "./lib/session-binding.js";
-import { closedSinceLeft, hoveredAfter, panelOnEnter } from "./lib/view.js";
+import { openOverlay, props, setShared, shared } from "herdr";
+import { hoveredAfter } from "./lib/view.js";
 import { spendBarOn } from "./lib/settings.js";
-import { toggleFolded, toggleOnBar, togglePanel, toggleProvider, toggleShowBars, toggleShowRemaining, toggleShowResetTime, toggleSpendOnBar, toggleWindow } from "./lib/prefs.js";
+import { toggleFolded, togglePanel, toggleProvider, toggleShowBars, toggleShowRemaining, toggleShowResetTime, toggleSpendOnBar, toggleWindow } from "./lib/prefs.js";
 
 export const KEY_STATE = "usage-limits.state";
 export const KEY_PREFS = "usage-limits.prefs";
 export const KEY_REFRESH = "usage-limits.refresh";
 const REFRESH_COOLDOWN_S = 30;
-const SESSION_REREAD_ON_HOVER_MS = 10 * 1000;
 
 export const nowS = () => Math.floor(Date.now() / 1000);
 export const states = () => shared(KEY_STATE) ?? {};
 export const refreshCooling = () => nowS() - Math.floor((shared(KEY_REFRESH) ?? 0) / 1000) < REFRESH_COOLDOWN_S;
 
-function sessionActions(view) {
-  const reread = (cx) => {
-    view.sessionRevision += 1;
-    view.readSession(cx);
-    cx.notify();
-  };
-  return {
-    togglePicker(cx) {
-      view.sessionChoosing = !view.sessionChoosing;
-      cx.notify();
-    },
-    chooseSession(row, cx) {
-      const choices = view.sessionChoices;
-      if (!view.terminal || !choices?.choices.includes(row)) return;
-      setShared(KEY_BINDINGS, { ...(shared(KEY_BINDINGS) ?? {}), [view.terminal]: { pid: choices.pid, identity: choices.identity, id: row.id } });
-      view.sessionChoices = null;
-      view.sessionChoosing = false;
-      reread(cx);
-    },
-    changeSession(cx) {
-      const { [view.terminal]: _dropped, ...bindings } = shared(KEY_BINDINGS) ?? {};
-      setShared(KEY_BINDINGS, bindings);
-      view.session = null;
-      view.sessionManual = false;
-      reread(cx);
-    },
-  };
-}
-
 function pointerActions(view) {
-  const hover = (on, cx) => {
-    if (!on) {
-      view.leftAtMs = Date.now();
-      return;
-    }
-    if (closedSinceLeft(view.leftAtMs, Date.now(), PANEL_CLOSE_DELAY_MS)) view.hovered = null;
-    view.panel = panelOnEnter(view.panel, view.leftAtMs, Date.now(), PANEL_CLOSE_DELAY_MS);
-    view.leftAtMs = null;
-    if (Date.now() - view.sessionReadAtMs >= SESSION_REREAD_ON_HOVER_MS) view.readSession(cx);
-    cx.notify();
-  };
   return {
-    hover,
-    hoverPanel(on, cx) {
-      if (!on && view.hovered != null) {
-        view.hovered = null;
-        cx.notify();
-      }
-      hover(on, cx);
-    },
     hoverHeader(id, on, cx) {
       view.hovered = hoveredAfter(view.hovered, id, on);
       cx.notify();
@@ -78,9 +27,10 @@ function pointerActions(view) {
 
 function panelActions(view) {
   return {
-    show(panel, cx) {
-      view.panel = panel;
-      cx.notify();
+    openSettings(cx) {
+      view.setUsageOpen(false, cx);
+      openOverlay({ mod: "usage-limits", kind: "dialog", width: 360,
+        props: { page: "settings", source: props() } });
     },
     refresh(cx) {
       if (!refreshCooling()) setShared(KEY_REFRESH, Date.now());
@@ -103,10 +53,9 @@ function prefsActions(view) {
     toggleResetTime: () => save(toggleShowResetTime),
     toggleBars: () => save(toggleShowBars),
     toggleShowRemaining: () => save(toggleShowRemaining),
-    toggleOnBar: (row) => save((p) => toggleOnBar(p, row)),
   };
 }
 
 export function viewActions(view) {
-  return { ...sessionActions(view), ...pointerActions(view), ...panelActions(view), ...prefsActions(view) };
+  return { ...pointerActions(view), ...panelActions(view), ...prefsActions(view) };
 }
