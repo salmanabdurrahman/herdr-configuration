@@ -626,6 +626,10 @@ export default class AgyAccounts extends View {
     }
     const command = foregroundCommand(before, { cont: this.restartContinue });
     if (isAgyForeground(before)) {
+      const current = terminals().find((terminal) => terminal.address === session.address);
+      if (!current || current.status === "working") {
+        return { ok: false, error: "Wait until the agy session is idle before restarting." };
+      }
       const sentKey = await pressKey(session.address, "ctrl+c");
       if (!sentKey) return { ok: false, error: `${session.address} did not accept ctrl+c.` };
       let elapsed = 0;
@@ -640,6 +644,10 @@ export default class AgyAccounts extends View {
         }
         if (!isAgyForeground(latest)) break;
         if (!sentSecond && elapsed >= SECOND_CTRL_C_AFTER_MS) {
+          const current = terminals().find((terminal) => terminal.address === session.address);
+          if (!current || current.status === "working") {
+            return { ok: false, error: "The agy session is no longer safe to interrupt. Wait until it is idle." };
+          }
           sentSecond = true;
           await pressKey(session.address, "ctrl+c");
         }

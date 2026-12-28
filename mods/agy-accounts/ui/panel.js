@@ -5,7 +5,7 @@ import { initials, percentLeft, quotaSummary, quotaTone, sinceLabel, untilReset 
 
 function toneColor(t, tone) {
   if (tone === "blocked") return t.blocked;
-  if (tone === "working") return t.working;
+  if (tone === "working") return t.blocked;
   if (tone === "done") return t.done;
   if (tone === "foreground") return t.foreground;
   if (tone === "dim") return t.dim;
@@ -25,7 +25,7 @@ function button({ id, label, on, t, tone = "foreground", primary = false, disabl
     .text_color(primary ? t.solid_foreground : toneColor(t, tone))
     .child(div().child(label));
   if (disabled) return el.opacity(0.45);
-  el = el.cursor_pointer().hover((style) => style.bg(hoverBg ?? t.hover));
+  el = el.cursor_pointer().hover((style) => primary ? style.opacity(0.85) : style.bg(hoverBg ?? t.hover));
   return on ? el.on_click((_e, clickCx) => { clickCx.stop_propagation(); on(clickCx); }) : el;
 }
 
@@ -120,7 +120,7 @@ function activeCard(model, t) {
     )
     .when(Boolean(active && !active.refreshable), (card) =>
       card
-        .child(div().text_size(11).text_color(t.working).child("This login has no refresh token; it expires when the token does.")),
+        .child(div().text_size(11).text_color(t.blocked).child("This login has no refresh token; it expires when the token does.")),
     );
 }
 
@@ -212,7 +212,7 @@ function sessionsBlock(model, t, act) {
         .justify_between()
         .w_full()
         .gap(8)
-        .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(model.sessionsStale ? t.working : t.muted).child(headline))
+        .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(model.sessionsStale ? t.blocked : t.muted).child(headline))
         .child(
           h_flex()
             .items_center()
@@ -244,7 +244,7 @@ function sessionsBlock(model, t, act) {
       block.child(
         div()
           .text_size(11)
-          .text_color(t.working)
+          .text_color(t.blocked)
           .child("A session is working right now — wait until idle before restarting or switching."),
       ),
     )
@@ -261,7 +261,7 @@ function sessionsBlock(model, t, act) {
               .flex_1()
               .min_w(0)
               .text_size(11)
-              .text_color(session.stale ? t.working : t.muted)
+              .text_color(session.stale ? t.blocked : t.muted)
               .truncate()
               .child(`${session.address}  ${session.command}${tag}`),
           )
@@ -271,7 +271,7 @@ function sessionsBlock(model, t, act) {
               label: model.busy === `restart-${session.address}` ? "Restarting…" : "Restart",
               on: (clickCx) => act.restart(session, clickCx),
               t,
-              disabled: Boolean(model.busy),
+              disabled: Boolean(model.busy) || session.status === "working",
             }),
           );
       }),
@@ -340,7 +340,7 @@ function footer(model, t, act) {
       block.child(
         div()
           .text_size(11)
-          .text_color(t.working)
+          .text_color(t.blocked)
           .child("This agy login is not saved yet — press Save current account."),
       ),
     )
