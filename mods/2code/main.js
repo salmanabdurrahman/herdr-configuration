@@ -17,7 +17,6 @@ import { EditorPart } from "./parts/editor.js";
 import { FileMenu, FilePrompt, FileDelete, Unsaved } from "./parts/fileMenu.js";
 import { Finder } from "./parts/finder.js";
 import { Files } from "./parts/files.js";
-import { Changes } from "./parts/changes.js";
 
 const PARTS = {
   header: SidebarHeader,
@@ -39,7 +38,6 @@ const PARTS = {
   unsaved: Unsaved,
   finder: Finder,
   files: Files,
-  changes: Changes,
 };
 
 class Missing {

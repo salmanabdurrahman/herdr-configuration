@@ -142,16 +142,6 @@
                       "part": "files"
                     }
                   }
-                },
-                {
-                  "id": "changes",
-                  "type": "block",
-                  "content": {
-                    "mod": "2code",
-                    "props": {
-                      "part": "changes"
-                    }
-                  }
                 }
               ]
             }

@@ -23,7 +23,7 @@ This repository tracks the personal files in the live Herdr App home (`~/.config
 
 ## 2code file operations
 
-- Commit in Changes and Diff includes only the checked files. Changes staged elsewhere are not included unless selected. Finish an in-progress merge, cherry-pick, or revert in the terminal; the panel won't stage files or commit the whole index for you.
+- The topbar Diff button opens the large **Changes / History** dialog directly. **Files** remains an independent sidebar. Diff does not stage, discard, commit, or push changes; use the terminal for Git writes. Unified/split views, image previews, and local review notes remain available. Review notes and preview caches are stored by Herdr, not in the inspected repository.
 - File deletion sends items to Trash or Recycle Bin. If that fails, permanent deletion is offered as a separate action.
 - In `2code`, the tab close button, tab context menu, `Cmd+W`, and `Cmd+Shift+W` check for unsaved edits on the specific tab or pane. Close a dialog with `Esc` before using the close shortcuts. Other layouts keep Herdr's native shortcuts.
 - Editor tabs use the tab and pane IDs returned by the local `herdr-app` CLI, which must be on the app's PATH. If the identity cannot be verified, the guarded close does not guess. For an editor left open from an earlier configuration, save any changes, close it through Herdr, and reopen the file to register it.
@@ -31,7 +31,7 @@ This repository tracks the personal files in the live Herdr App home (`~/.config
 
 ## Refresh and history
 
-- In `2code`, Files and Changes cancel the old local folder watch when you switch contexts. File events and explicit refreshes arriving during a scan are picked up by a follow-up scan. Remote folders use polling rather than local folder watches.
+- In `2code`, Files cancels the old local folder watch when you switch contexts. File events and explicit refreshes arriving during a scan are picked up by a follow-up scan. Remote folders use polling rather than local folder watches. Diff reads the repository when opened or when switching between Changes and History.
 - Better Changes shows **Load more** below the history groups when another page may be available, even if the current page has only local commits or a group is collapsed.
 - Usage Limits hides old AGY readings as soon as it sees a different selected account. The quota helper does not independently identify which account produced a reading, so AGY shows only the latest successful fetch and does not fall back to an older reading when a refresh fails. Other providers keep their existing fallback behavior.
 
@@ -40,7 +40,7 @@ This repository tracks the personal files in the live Herdr App home (`~/.config
 Use a disposable Git repo and a separate Herdr window. `HERDR_APP_HOME` selects the app’s config and control socket, but does not isolate the core by itself. Give both the app and `hc` a unique `HC_SESSION`, a scratch `HC_SOCKET`, and scratch XDG config, state, data, and runtime directories. Keep the scratch app home and fixture repo under the test `HOME` so mod file access sees both. Verify the scratch socket and empty core before opening a fixture space. Disable updates and telemetry, and leave account and quota mods unopened or hidden when testing without provider access.
 
 - In `2code`, use the `+` beside an open project: expect one new terminal tab in that space and no popup. Try a saved project with no open space: expect one space and one terminal. Using `+` again should reuse that space. Confirm the top tab strip shows **New Terminal** without a template dropdown.
-- Modify a tracked fixture file and add an untracked one. Confirm Files and Changes show both with the expected markers.
+- Modify a tracked fixture file and add an untracked one. Confirm Files and the Diff dialog show both with the expected markers. Open Diff with Files visible and hidden, and confirm it does not toggle Files. Browse Changes and History, including a filename with brackets or glob characters, and confirm the index, working tree, and HEAD stay unchanged. For an image change, check that **Before / After** actually renders; cache files alone do not prove the preview works.
 - Open the fixture file, edit it, and request close. Cancel must leave the tab and disk unchanged. Save and close must write the new contents and close only that editor. Reopen to check that the old close request does not replay.
 - With an unsaved editor open, change the fixture again from outside Herdr before confirming Save and Close. Check that the external edit stays on disk and the editor remains open with its unsaved changes. Close only the disposable tab directly and reopen the file: confirm the recovery banner appears without replacing the disk contents.
 - Check both `herdr-app status` and the scratch app log. A callback error can appear in the log even when the status reports no errors.

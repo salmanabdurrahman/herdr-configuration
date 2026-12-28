@@ -10,7 +10,7 @@ import { readProjectConfig } from "../lib/config.js";
 import { repoOf, here } from "../lib/git.js";
 import { openTerminal } from "../lib/terminal.js";
 import { icon, dot, tabPane, terminalTabName, terminalTabIcon } from "../lib/ui.js";
-import { openDiffDialog } from "./changes.js";
+import { openDiffDialog } from "./diff.js";
 
 export class Tabs {
   static COMMANDS = ["newTerminal", "diff", "find", "closeTab", "closePane"];

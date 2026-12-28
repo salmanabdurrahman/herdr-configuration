@@ -34,23 +34,6 @@ export function filesUnder(files, folderPath) {
   return files.filter((file) => file.path.startsWith(prefix));
 }
 
-/** true, false or "some": what a folder's box shows for the files under it. */
-export function folderIncludedState(under, excluded) {
-  const picked = under.filter((file) => !excluded.has(file.path)).length;
-  if (picked === under.length) return true;
-  return picked === 0 ? false : "some";
-}
-
-/** The excluded set after including or excluding every file under a folder. */
-export function withFolderIncluded(under, excluded, include) {
-  const next = new Set(excluded);
-  for (const file of under) {
-    if (include) next.delete(file.path);
-    else next.add(file.path);
-  }
-  return next;
-}
-
 export function savedClosed() {
   try {
     const saved = JSON.parse(localStorage.getItem("changesClosed") ?? "[]");

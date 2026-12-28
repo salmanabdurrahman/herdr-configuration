@@ -6,9 +6,11 @@ import { h_flex } from "gpui-base";
 import { run, theme, layout, readTextFile, shared, openOverlay, exec, window, settings } from "herdr";
 import { savedProjects, projectName } from "../lib/projects.js";
 import { t } from "../lib/i18n.js";
-import { git, repoOf, here, READ } from "../lib/git.js";
+import { git, repoOf, here } from "../lib/git.js";
 import { reveal } from "../lib/os.js";
 import { icon, stop, find, alpha } from "../lib/ui.js";
+import { DIFF_GIT, DIFF_READ } from "../lib/changes.js";
+import { openDiffDialog } from "./diff.js";
 
 const PR_EVERY = 60_000;
 
@@ -43,12 +45,12 @@ export class Topbar {
         let add = 0, del = 0;
         if (repo) {
           const head = await git(repo.top, ["rev-parse", "--verify", "HEAD"], on);
-          const num = await git(repo.top, [...READ, "diff", ...(head.ok ? ["HEAD"] : ["--cached"]), "--numstat"], on);
+          const num = await git(repo.top, [...DIFF_GIT, "diff", ...(head.ok ? ["HEAD"] : ["--cached"]), "--numstat", ...DIFF_READ], on);
           for (const line of num.out.split("\n")) {
             const [a, d] = line.split("\t");
             add += Number(a) || 0; del += Number(d) || 0;
           }
-          const fresh = await git(repo.top, [...READ, "ls-files", "--others", "--exclude-standard"], on);
+          const fresh = await git(repo.top, [...DIFF_GIT, "ls-files", "--others", "--exclude-standard"], on);
           for (const path of fresh.out.split("\n").filter(Boolean).slice(0, 50)) {
             if (!current()) return;
             const text = await readTextFile(`${repo.top}/${path}`, { on }).catch(() => null);
@@ -80,18 +82,18 @@ export class Topbar {
     });
   }
 
-  mode(id, th, child) {
+  filesButton(th) {
     const panel = find(layout(), "panel");
-    const active = panel && !panel.hidden && panel.active === id;
-    return h_flex().id(`mode-${id}`).h(26).px(8).gap(5).items_center().rounded(6).cursor_pointer()
+    const active = panel && !panel.hidden && panel.active === "files";
+    return h_flex().id("mode-files").h(26).px(8).gap(5).items_center().rounded(6).cursor_pointer()
       .bg(active ? th.background : th.raised).text_color(active ? th.foreground : th.dim)
       .when(active, (el) => el.shadow_sm())
       .hover((s) => s.text_color(th.foreground)).on_mouse_down("left", stop)
       .on_click(() => {
         if (active) run("layout.hide", { id: "panel" });
-        else { run("layout.select", { stack: "panel", child: id }); run("layout.show", { id: "panel" }); }
+        else { run("layout.select", { stack: "panel", child: "files" }); run("layout.show", { id: "panel" }); }
       })
-      .child(child);
+      .child(icon("folder", 14));
   }
 
   prChip(pr, th) {
@@ -149,11 +151,13 @@ export class Topbar {
           .child(icon("git-branch", 13)).child(div().truncate().child(branch)))))
       .when(Boolean(pr), (el) => el.child(this.prChip(pr, th)))
       .child(h_flex().p(3).gap(2).rounded(8).bg(th.raised)
-        .child(this.mode("files", th, icon("folder", 14)))
-        .child(this.mode("changes", th, h_flex().gap(5).items_center()
+        .child(this.filesButton(th))
+        .child(h_flex().id("mode-changes").h(26).px(8).gap(5).items_center().rounded(6).cursor_pointer()
+          .text_color(th.muted).hover((s) => s.bg(th.hover)).on_mouse_down("left", stop)
+          .tooltip(t("changes")).on_click(() => openDiffDialog())
           .child(icon("git-branch", 14))
           .child(div().text_size(11.5).text_color(th.ansi2).child(`+${stats.add}`))
-          .child(div().text_size(11.5).text_color(th.ansi1).child(`-${stats.del}`)))))
+          .child(div().text_size(11.5).text_color(th.ansi1).child(`-${stats.del}`))))
       // The machine's agy login, one account at a time.
       .child(ghost("agy-accounts", "user-round", agyTip, () => run("mod.open", { name: "agy-accounts" })))
       .when(Boolean(repo && !on), (el) => el.child(ghost("open-in", "external-link", t("openIn"),

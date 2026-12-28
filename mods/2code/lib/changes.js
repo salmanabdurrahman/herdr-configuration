@@ -1,5 +1,4 @@
-// Git work shared by the Changes panel and the diff dialog: what changed,
-// a file's diff, commits, discard, push, history. Parts of the status and diff
+// Read-only Git queries for the diff dialog. Parts of the status and diff
 // reading come from Herdr's shipped `changes` mod (Apache-2.0, see ../NOTICE).
 import { exec, readTextFile, appHome } from "herdr";
 import * as fs from "fs/promises";
@@ -8,19 +7,22 @@ import { git, READ } from "./git.js";
 export const countLines = (text) => (text ? text.split("\n").length - Number(text.endsWith("\n")) : 0);
 // Text draws a tab as nothing: pad each to the next 4-column stop.
 const untab = (text) => text.replace(/[^\t]*\t/g, (s) => s.slice(0, -1).padEnd((s.length - 1) - (s.length - 1) % 4 + 4));
+// Match Herdr's Changes reader: diff must not refresh the worktree index.
+export const DIFF_READ = ["--no-ext-diff", "--no-textconv"];
+export const DIFF_GIT = [...READ, "-c", "diff.autoRefreshIndex=false"];
 const IMAGE = /\.(png|jpe?g|gif|webp|svg|bmp|ico)$/i;
 export const isImage = (path) => IMAGE.test(path);
 
 // The working tree's changes: [{ path, from?, status: A|M|D|R|U, fresh, add, del, binary }].
 export async function readChanges(root, on, limit = 1000) {
-  const run = (args) => exec("git", [...READ, ...args], { cwd: root, on });
+  const run = (args) => exec("git", [...DIFF_GIT, ...args], { cwd: root, on });
   const status = await run(["status", "--porcelain=v1", "-z", "--find-renames", "--untracked-files=all"]);
   if (status.code !== 0) throw new Error(status.stderr);
   const head = await run(["rev-parse", "--verify", "HEAD"]);
   const stats = {};
   const results = head.code === 0
-    ? [await run(["diff", "HEAD", "--numstat", "-z", "--find-renames"])]
-    : [await run(["diff", "--cached", "--numstat", "-z"]), await run(["diff", "--numstat", "-z"])];
+    ? [await run(["diff", "HEAD", "--numstat", "-z", "--find-renames", ...DIFF_READ])]
+    : [await run(["diff", "--cached", "--numstat", "-z", ...DIFF_READ]), await run(["diff", "--numstat", "-z", ...DIFF_READ])];
   for (const result of results) {
     if (result.code !== 0) throw new Error(result.stderr);
     // -z numstat: "a\td\tpath\0", or "a\td\t\0old\0new\0" for a rename.
@@ -60,7 +62,7 @@ export async function fileDiff(root, on, file, hasHead) {
     return { lines: [`@@ -0,0 +1,${countLines(text)} @@`, ...text.slice(0, 400000).replace(/\n$/, "").split("\n").slice(0, 3000).map((l) => `+${l}`)] };
   }
   const paths = file.from ? [file.from, file.path] : [file.path];
-  const r = await exec("git", [...READ, "diff", ...(hasHead ? ["HEAD"] : []), "--find-renames", "--no-ext-diff", "--no-textconv", "--no-color", "--", ...paths], { cwd: root, on });
+  const r = await exec("git", [...DIFF_GIT, "--literal-pathspecs", "diff", ...(hasHead ? ["HEAD"] : []), "--find-renames", ...DIFF_READ, "--no-color", "--", ...paths], { cwd: root, on });
   if (r.code !== 0) throw new Error(r.stderr);
   return hunks(r.stdout, file.binary);
 }
@@ -68,7 +70,7 @@ export async function fileDiff(root, on, file, hasHead) {
 // A commit's diff of one file.
 export async function commitFileDiff(root, on, hash, file) {
   const paths = file.from ? [file.from, file.path] : [file.path];
-  const r = await exec("git", [...READ, "show", hash, "--format=", "--find-renames", "--no-ext-diff", "--no-textconv", "--no-color", "--", ...paths], { cwd: root, on });
+  const r = await exec("git", [...DIFF_GIT, "--literal-pathspecs", "show", hash, "--format=", "--find-renames", ...DIFF_READ, "--no-color", "--", ...paths], { cwd: root, on });
   if (r.code !== 0) throw new Error(r.stderr);
   return hunks(r.stdout, file.binary);
 }
@@ -110,53 +112,6 @@ export function splitRows(rows) {
   return out;
 }
 
-// Commits only the selected files, even when the displayed list is truncated.
-export async function commit(root, on, paths, summary, body) {
-  if (!paths.length) return;
-  // A merge or sequencer operation can require committing the whole index.
-  // Leave that to Git rather than silently broadening the selected paths.
-  for (const ref of ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"]) {
-    const state = await exec("git", ["rev-parse", "--verify", "--quiet", ref], { cwd: root, on });
-    if (state.code === 0) throw new Error("Finish the merge, cherry-pick, or revert in the terminal before committing selected files.");
-    if (state.code !== 1) throw new Error((state.stderr || state.stdout).trim());
-  }
-  const run = async (args, selected) => {
-    const r = await exec("git", ["--literal-pathspecs", ...args, "--", ...selected], { cwd: root, on });
-    if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim());
-    return r.stdout;
-  };
-  const selected = [...new Set(paths)];
-  // A staged deletion or rename source is no longer in the index. Include it
-  // in the commit, but don't give it to git add unless it still has a file.
-  const listed = await run(["ls-files", "--cached", "--others", "--exclude-standard", "-z"], selected);
-  const present = new Set(listed.split("\0"));
-  const stage = selected.filter((path) => present.has(path));
-  if (stage.length) await run(["add", "-A"], stage);
-  await run(["commit", "-m", summary, ...(body ? ["-m", body] : [])], selected);
-}
-
-// Throws away a file's changes: back to HEAD, or deleted if git never had it.
-export async function discard(root, on, file, hasHead) {
-  const args = file.fresh ? ["clean", "-f"]
-    : hasHead ? ["restore", "--source=HEAD", "--staged", "--worktree"]
-    : ["rm", "--cached", "-f", "-q"];
-  const paths = hasHead && !file.fresh && file.from ? [file.from, file.path] : [file.path];
-  const r = await exec("git", ["--literal-pathspecs", ...args, "--", ...paths], { cwd: root, on });
-  if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim());
-}
-
-// How far the branch is ahead of its upstream (or of every remote when it has none).
-export async function ahead(root, on) {
-  const up = await git(root, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], on);
-  const r = await git(root, ["rev-list", "--count", ...(up.ok ? ["@{u}..HEAD"] : ["HEAD", "--not", "--remotes"])], on);
-  return { count: r.ok ? Number(r.out) || 0 : 0, upstream: up.ok ? up.out : null };
-}
-
-export async function push(root, on, upstream) {
-  const r = await exec("git", upstream ? ["push"] : ["push", "-u", "origin", "HEAD"], { cwd: root, on, timeout: 300_000 });
-  if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim());
-}
-
 // The last commits: [{ hash, short, subject, author, when }].
 export async function history(root, on, count = 200) {
   const r = await git(root, ["log", `-${count}`, "--format=%H%x1f%h%x1f%s%x1f%an%x1f%cr"], on);
@@ -167,7 +122,7 @@ export async function history(root, on, count = 200) {
 // A commit's files: [{ path, from?, status, add, del, binary }].
 export async function commitFiles(root, on, hash) {
   const names = await git(root, ["show", hash, "--format=", "--name-status", "--find-renames", "-z"], on);
-  const nums = await git(root, ["show", hash, "--format=", "--numstat", "--find-renames", "-z"], on);
+  const nums = await git(root, [...DIFF_GIT, "show", hash, "--format=", "--numstat", "--find-renames", "-z", ...DIFF_READ], on);
   const stats = {};
   const np = nums.out.split("\0");
   for (let i = 0; i < np.length; i++) {

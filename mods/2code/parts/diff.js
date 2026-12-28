@@ -1,18 +1,27 @@
-// The diff dialog (Cmd/Ctrl+G or the panel's expand button), like 2code's:
-// Changes (checkboxes, discard, commit, push) and History (commits → files),
-// a unified or split diff, image before/after, and review comments: select
-// lines, comment, collect them, copy them for an agent.
+// Read-only Changes and History, with unified/split diffs and local review notes.
 import { div, image } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, Scrollbar, v_virtual_list } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, Scrollbar, v_virtual_list } from "gpui-base";
 import { props, theme, settings, shared, setShared, appHome, openOverlay, closeOverlay } from "herdr";
 import { t } from "../lib/i18n.js";
 import { git, here } from "../lib/git.js";
-import { readChanges, fileDiff, commitFileDiff, unifiedRows, splitRows, commit, discard, ahead, push, history, commitFiles, isImage, imageVersions, imageSize, fit } from "../lib/changes.js";
+import { readChanges, fileDiff, commitFileDiff, unifiedRows, splitRows, history, commitFiles, isImage, imageVersions, imageSize, fit } from "../lib/changes.js";
 import { icon, alpha } from "../lib/ui.js";
-import { changedTree, filesUnder, folderIncludedState, savedClosed, withFolderIncluded } from "../lib/tree.js";
-import { badge, checkbox } from "./changes.js";
+import { changedTree, filesUnder, savedClosed } from "../lib/tree.js";
 
 const ROW = 20;
+
+// 2code's square badges: added green, modified / renamed blue, deleted and conflicted red.
+const badgeColor = (status, th) => (status === "A" ? th.ansi2 : status === "M" || status === "R" ? th.ansi4 : th.ansi1);
+
+function badge(status, th) {
+  const color = badgeColor(status, th);
+  return div().size(16).flex_none().flex().items_center().justify_center().rounded(3).border_1().border_color(alpha(color, "66")).bg(alpha(color, "14"))
+    .text_size(10).font_semibold().text_color(color).child(status);
+}
+
+export function openDiffDialog(tab = "changes") {
+  openOverlay({ mod: "2code", kind: "dialog", width: 0.92, height: 0.88, props: { part: "diff", tab } });
+}
 
 export function reviewList(root) {
   const all = shared("2code.review");
@@ -27,19 +36,14 @@ export function setReviewList(root, list) {
 export class Diff {
   init(p, cx) {
     const { cwd, on } = here();
-    this.cwd = cwd; this.on = on;
+    this.on = on;
     this.tab = p.tab === "history" ? "history" : "changes";
     this.view = localStorage.getItem("view") === "split" ? "split" : "unified";
-    // The file list nests like the panel's: same preference, same closed folders.
+    // Keep the existing list and folded-folder preferences.
     this.list = localStorage.getItem("changesView") === "flat" ? "flat" : "tree";
     this.closed = new Set(savedClosed());
-    this.files = []; this.excluded = new Set(); this.commits = []; this.commit = null; this.commitFiles = [];
+    this.files = []; this.commits = []; this.commit = null; this.commitFiles = [];
     this.file = null; this.rows = []; this.split = []; this.note = null; this.images = null; this.sel = null;
-    this.ahead = { count: 0, upstream: null };
-    this.summary = InputState.new({ placeholder: t("summaryPlaceholder") });
-    this.summary.on("change", (_e, cx) => cx.notify());
-    this.summary.on("submit", (_e, cx) => this.doCommit(cx));
-    this.body = TextareaState.new({ placeholder: t("descriptionPlaceholder"), rows: 3 });
     this.comment = InputState.new({ placeholder: t("commentPlaceholder") });
     this.comment.on("submit", (_e, cx) => this.addComment(cx));
     // Shift-click extends a selection; virtual list clicks carry no modifiers,
@@ -48,34 +52,44 @@ export class Diff {
     this.handle.focus();
     this.shift = false;
     cx.spawn(async (cx) => {
-      const top = await git(cwd, ["rev-parse", "--show-toplevel"], on);
-      if (!top.ok) { this.error = t("notGit"); cx.notify(); return; }
-      this.root = top.out;
-      this.branch = (await git(this.root, ["branch", "--show-current"], on)).out || "HEAD";
-      await this.reload(cx);
+      try {
+        const top = cwd && await git(cwd, ["rev-parse", "--show-toplevel"], on);
+        if (!top?.ok) { this.error = t("notGit"); return; }
+        this.branch = (await git(top.out, ["branch", "--show-current"], on)).out || "HEAD";
+        this.root = top.out;
+        await this.reload(cx);
+      } catch (e) { this.error = String(e?.message ?? e); }
+      finally { cx.notify(); }
     });
   }
 
   close() {
-    this.summary?.release();
-    this.body?.release();
     this.comment?.release();
   }
 
   async reload(cx) {
+    if (!this.root) return;
+    const tab = this.tab;
+    const token = this.loadToken = (this.loadToken ?? 0) + 1;
+    const current = () => this.loadToken === token && this.tab === tab;
+    this.error = null;
     try {
-      const { files, hasHead } = await readChanges(this.root, this.on);
-      this.files = files; this.hasHead = hasHead;
-      for (const path of [...this.excluded]) if (!files.some((f) => f.path === path)) this.excluded.delete(path);
-      this.ahead = await ahead(this.root, this.on);
-      if (this.tab === "history") this.commits = await history(this.root, this.on);
-      if (this.tab === "changes" && this.file && !this.commit && !files.some((f) => f.path === this.file.path)) this.showFile(null);
-      if (this.tab === "changes" && !this.file && files.length) await this.openFile(files[0], cx);
-    } catch (e) { this.error = String(e?.message ?? e); }
+      if (tab === "history") {
+        const commits = await history(this.root, this.on);
+        if (current()) this.commits = commits;
+      } else {
+        const { files, hasHead, limited } = await readChanges(this.root, this.on);
+        if (!current()) return;
+        this.files = files; this.hasHead = hasHead; this.limited = limited;
+        if (this.file && !files.some((f) => f.path === this.file.path)) this.showFile(null);
+        if (!this.file && files.length) await this.openFile(files[0], cx);
+      }
+    } catch (e) { if (current()) this.error = String(e?.message ?? e); }
     cx.notify();
   }
 
   showFile(f) {
+    this.diffToken = (this.diffToken ?? 0) + 1;
     this.file = f; this.rows = []; this.split = []; this.note = null; this.images = null; this.sel = null;
   }
 
@@ -83,6 +97,8 @@ export class Diff {
     this.showFile(f);
     cx.notify();
     if (!f) return;
+    const token = this.diffToken;
+    const current = () => this.diffToken === token;
     try {
       if (isImage(f.path) && !this.on) {
         const cacheRel = "mods/2code/.cache/diff", cacheDir = `${appHome()}/${cacheRel}`;
@@ -90,16 +106,16 @@ export class Diff {
           ? await imageVersions(this.root, cacheDir, cacheRel, f, `${this.commit.hash}^`, this.commit.hash)
           : await imageVersions(this.root, cacheDir, cacheRel, f, "HEAD");
         for (const k of ["before", "after"]) if (imgs[k]) imgs[k] = { rel: imgs[k], ...fit(await imageSize(imgs[k]), 360, 220) };
-        if (this.file !== f) return;
+        if (!current()) return;
         this.images = imgs;
       }
       const d = this.commit ? await commitFileDiff(this.root, this.on, this.commit.hash, f) : await fileDiff(this.root, this.on, f, this.hasHead);
-      if (this.file !== f) return;
+      if (!current()) return;
       if (d.lines) {
         this.rows = unifiedRows(d.lines).map((r, idx) => ({ ...r, idx }));
         this.split = splitRows(this.rows);
       } else this.note = t(d.note === "binary" ? "binaryChanged" : d.note === "unreadable" ? "fileUnreadable" : "noTextDiff");
-    } catch (e) { if (this.file === f) this.note = `${t("diffUnreadable")}: ${e?.message ?? e}`; }
+    } catch (e) { if (current()) this.note = `${t("diffUnreadable")}: ${e?.message ?? e}`; }
     cx.notify();
   }
 
@@ -123,38 +139,6 @@ export class Diff {
 
   setView(view) {
     this.view = view; localStorage.setItem("view", view); this.sel = null;
-  }
-
-  // Git changes from the dialog, then a reload; errors show in the footer.
-  act(cx, work, failKey) {
-    if (this.busy || !this.root) return;
-    this.busy = true; this.error = null;
-    cx.spawn(async (cx) => {
-      try { await work(); }
-      catch (e) { this.error = t(failKey, { error: String(e?.message ?? e) }); }
-      finally { this.busy = false; await this.reload(cx); }
-    });
-    cx.notify();
-  }
-
-  doCommit(cx) {
-    const summary = this.summary.value().trim(), picked = this.files.filter((f) => !this.excluded.has(f.path));
-    if (!summary || !picked.length) return;
-    const body = this.body.value().trim();
-    this.act(cx, async () => {
-      await commit(this.root, this.on, picked.flatMap((f) => (f.from ? [f.from, f.path] : [f.path])), summary, body);
-      this.summary.set_value(""); this.body.set_value(""); this.excluded = new Set(); this.showFile(null);
-    }, "commitFailed");
-  }
-
-  doDiscard(f, cx) {
-    if (this.confirm !== f.path) { this.confirm = f.path; cx.notify(); return; }
-    this.confirm = null;
-    this.act(cx, async () => { await discard(this.root, this.on, f, this.hasHead); if (this.file?.path === f.path) this.showFile(null); }, "discardFailed");
-  }
-
-  doPush(cx) {
-    this.act(cx, () => push(this.root, this.on, this.ahead.upstream), "pushFailed");
   }
 
   // Line selection: click a line, shift-click to extend.
@@ -253,15 +237,13 @@ export class Diff {
           .on_click((_e, cx) => { this.sel = null; cx.notify(); }).child(icon("x", 12)))));
   }
 
-  fileRow(f, th, { selectable, depth = 0 }) {
-    const parts = f.path.split("/"), name = parts.pop(), active = this.file?.path === f.path, arming = this.confirm === f.path;
+  fileRow(f, th, depth = 0) {
+    const parts = f.path.split("/"), name = parts.pop(), active = this.file?.path === f.path;
     // In the tree a file's name lines up under its folder's name.
-    const indent = this.list === "tree" ? 21 + depth * 12 : 6;
+    const indent = this.list === "tree" ? 28 + depth * 12 : 6;
     return h_flex().id(`f-${f.path}`).h(30).flex_none().mx(4).pl(indent).pr(6).gap(8).items_center().rounded(4).cursor_pointer()
       .bg(active ? th.selected : th.popover).hover((s) => s.bg(th.hover))
       .on_click((_e, cx) => cx.spawn(async (cx) => { await this.openFile(f, cx); }))
-      .on_hover((h, cx) => { this.hoverRow = h ? f.path : (this.hoverRow === f.path ? null : this.hoverRow); if (!h && arming) this.confirm = null; cx.notify(); })
-      .when(selectable, (el) => el.child(checkbox(`inc-${f.path}`, !this.excluded.has(f.path), th, (cx) => { if (this.excluded.has(f.path)) this.excluded.delete(f.path); else this.excluded.add(f.path); cx.notify(); })))
       .when(this.list === "tree", (el) => el.child(div().flex_1().min_w(0).truncate().text_color(th.foreground)
         .child(f.from ? `${name}  ← ${f.from}` : name)))
       .when(this.list === "flat", (el) => el.child(div().flex_none().max_w(170).truncate().text_color(th.foreground).child(name)))
@@ -269,14 +251,10 @@ export class Diff {
         .child(f.from ? `← ${f.from}` : parts.join("/"))))
       .child(div().flex_none().text_size(11).text_color(th.ansi2).child(f.add ? `+${f.add}` : ""))
       .child(div().flex_none().text_size(11).text_color(th.ansi1).child(f.del ? `-${f.del}` : ""))
-      .when(selectable && (this.hoverRow === f.path || arming), (el) => el.child(div().id(`d-${f.path}`).h(18).px(arming ? 6 : 3).flex().items_center().rounded(4)
-        .text_size(11).text_color(arming ? th.ansi1 : th.dim).when(arming, (e) => e.bg(alpha(th.ansi1, "14"))).hover((s) => s.text_color(th.ansi1)).tooltip(t("discardChanges"))
-        .on_click((_e, cx) => { cx.stop_propagation(); this.doDiscard(f, cx); })
-        .child(arming ? t("discardConfirm") : icon("undo", 12))))
       .child(badge(f.status, th));
   }
 
-  // Folders and files as one flat list of rows, like the Changes panel.
+  // Folders and files as one flat list of rows, with fixed-height rows.
   listRows(files) {
     if (this.list === "flat") return files.map((file) => ({ kind: "file", file, depth: 0 }));
     return changedTree(files, this.closed);
@@ -295,17 +273,12 @@ export class Diff {
     cx.notify();
   }
 
-  folderRow(row, th, under, { selectable }) {
+  folderRow(row, th, under) {
     const closed = this.closed.has(row.path);
     const add = under.reduce((n, f) => n + f.add, 0), del = under.reduce((n, f) => n + f.del, 0);
     return h_flex().id(`fg-${row.path}`).h(30).flex_none().mx(4).pl(4 + row.depth * 12).pr(6).gap(7).items_center()
       .rounded(4).cursor_pointer().text_color(th.muted).hover((s) => s.bg(th.hover))
       .on_click((_e, cx) => this.toggleFolder(row.path, cx))
-      .when(selectable, (el) => el.child(checkbox(`inc-folder-${row.path}`, folderIncludedState(under, this.excluded), th, (cx) => {
-        const allIncluded = under.every((file) => !this.excluded.has(file.path));
-        this.excluded = withFolderIncluded(under, this.excluded, !allIncluded);
-        cx.notify();
-      })))
       .child(icon(closed ? "chevron-right" : "chevron-down", 11))
       .child(icon("folder", 13))
       .child(div().flex_1().min_w(0).truncate().text_color(th.foreground).child(row.name))
@@ -315,38 +288,24 @@ export class Diff {
   }
 
   // The rows of a file list, folders nested or flat.
-  fileRows(files, th, { selectable }) {
+  fileRows(files, th) {
     return this.listRows(files).map((row) => row.kind === "folder"
-      ? this.folderRow(row, th, filesUnder(files, row.path), { selectable })
-      : this.fileRow(row.file, th, { selectable, depth: row.depth }));
+      ? this.folderRow(row, th, filesUnder(files, row.path))
+      : this.fileRow(row.file, th, row.depth));
   }
 
   changesList(th) {
-    const picked = this.files.filter((f) => !this.excluded.has(f.path)).length;
-    const all = picked === this.files.length ? true : picked === 0 ? false : "some";
-    const ok = Boolean(this.summary.value().trim() && picked && !this.busy);
-    const field = (child) => div().w_full().px(10).rounded(6).border_1().border_color(th.input).bg(th.background).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(child);
     return v_flex().size_full()
       .child(h_flex().h(36).flex_none().px(10).gap(8).items_center().border_b(1).border_color(th.border)
-        .when(this.files.length > 0, (el) => el.child(checkbox("inc-all", all, th, (cx) => { this.excluded = this.excluded.size ? new Set() : new Set(this.files.map((f) => f.path)); cx.notify(); })))
         .child(div().text_size(12).text_color(th.muted).child(t("changedFiles", { count: this.files.length })))
         .child(div().id("dlg-view").size(22).flex().items_center().justify_center().rounded(5).cursor_pointer().text_color(th.dim)
           .hover((s) => s.bg(th.hover).text_color(th.foreground))
           .tooltip(this.list === "tree" ? t("showAsFlat") : t("showAsTree"))
           .on_click((_e, cx) => this.setList(this.list === "tree" ? "flat" : "tree", cx))
           .child(icon(this.list === "tree" ? "rows" : "folder", 13))))
-      .child(v_flex().id("dlg-files").flex_1().min_h(0).py(4).overflow_y_scrollbar().children(this.fileRows(this.files, th, { selectable: true }))
+      .child(v_flex().id("dlg-files").flex_1().min_h(0).py(4).overflow_y_scrollbar().children(this.fileRows(this.files, th))
         .when(!this.files.length, (el) => el.child(div().p(10).text_size(12).text_color(th.dim).child(t("noChanges")))))
-      .child(v_flex().flex_none().p(10).gap(6).border_t(1).border_color(th.border)
-        .child(div().text_size(11).font_semibold().text_color(th.dim).child(t("commitSection").toUpperCase()))
-        .child(field(Input.new(this.summary).h(30).text_size(12).text_color(th.foreground)))
-        .child(field(Textarea.new(this.body).py(6).text_size(12).text_color(th.foreground)))
-        .child(h_flex().gap(8).items_center()
-          .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(th.dim).child(this.files.length ? t("includedCount", { included: picked, total: this.files.length }) : ""))
-          .when(this.ahead.count > 0, (el) => el.child(div().id("dlg-push").h(30).px(12).flex().items_center().gap(5).rounded(6).border_1().border_color(th.input).cursor_pointer()
-            .text_size(12).hover((s) => s.bg(th.hover)).on_click((_e, cx) => this.doPush(cx)).child(icon("arrow-up", 13)).child(t("pushCount", { count: this.ahead.count }))))
-          .child(div().id("dlg-commit").h(30).px(14).flex().items_center().rounded(6).bg(ok ? th.solid : th.raised).text_color(ok ? th.solid_foreground : th.dim).text_size(12)
-            .when(ok, (e) => e.cursor_pointer()).on_click((_e, cx) => this.doCommit(cx)).child(this.busy ? t("committing") : t("commit")))));
+      .when(this.limited, (el) => el.child(div().p(10).text_size(11).text_color(th.dim).child(t("changesLimited"))));
   }
 
   historyList(th) {
@@ -355,7 +314,7 @@ export class Diff {
         .child(div().id("back").size(22).flex().items_center().justify_center().rounded(5).cursor_pointer().text_color(th.dim).hover((s) => s.bg(th.hover))
           .on_click((_e, cx) => { this.commit = null; this.commitFiles = []; this.showFile(null); cx.notify(); }).child(icon("chevron-left", 14)))
         .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(th.muted).child(`${this.commit.short} ${this.commit.subject}`)))
-      .child(v_flex().id("dlg-commit-files").flex_1().min_h(0).py(4).overflow_y_scrollbar().children(this.fileRows(this.commitFiles, th, { selectable: false }))
+      .child(v_flex().id("dlg-commit-files").flex_1().min_h(0).py(4).overflow_y_scrollbar().children(this.fileRows(this.commitFiles, th))
         .when(!this.commitFiles.length, (el) => el.child(div().p(10).text_size(12).text_color(th.dim).child(t("noFileChanges")))));
     return v_flex().id("dlg-commits").size_full().py(4).overflow_y_scrollbar()
       .children(this.commits.map((c) => v_flex().id(`c-${c.hash}`).mx(4).px(8).py(6).gap(2).rounded(4).cursor_pointer().hover((s) => s.bg(th.hover))
