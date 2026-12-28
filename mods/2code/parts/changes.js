@@ -15,7 +15,7 @@ function location() {
   const space = spaces().find((s) => s.active), f = focused();
   const pane = f?.pane ? panes().find((p) => p.pane === f.pane) : null;
   const on = f?.pane === null ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null) : space?.machine ?? null;
-  return { cwd: pane?.cwd || f?.cwd || space?.folder, on };
+  return { cwd: pane?.cwd || f?.cwd || space?.folder, on, space: space?.id };
 }
 const key = () => JSON.stringify(location());
 
@@ -71,69 +71,93 @@ export class Changes {
     if (had !== Boolean(this.summary.trim())) cx.notify();
   }
 
-  watch(root, cx) {
-    if (this.on || this.watched === root) return;
-    this.watchHandle?.cancel?.();
-    this.watchHandle = null;
-    this.watched = root;
+  watch(root, context, cx) {
+    if (context.on || context.watch?.root === root) return;
+    context.watch?.pending?.cancel();
+    const watch = { root };
+    context.watch = watch;
     cx.spawn(async (cx) => {
       try {
-        while (this.watched === root) {
-          const handle = watchFolder(root);
-          this.watchHandle = handle;
-          await handle;
-          if (this.watched === root) this.refresh(cx);
+        while (this.current(context) && context.watch === watch) {
+          watch.pending = watchFolder(root);
+          const paths = await watch.pending;
+          if (paths.length && context.watch === watch && this.current(context)) this.refresh(cx, true);
         }
-      } catch { this.watched = null; }
+      } catch {} finally {
+        if (context.watch === watch) context.watch = null;
+      }
     });
   }
 
+  current(context) {
+    return Boolean(context && this.context === context && key() === context.key);
+  }
+
   close() {
-    this.watched = null;
-    this.watchHandle?.cancel?.();
-    this.watchHandle = null;
+    const context = this.context;
+    this.context = null;
+    context?.watch?.pending?.cancel();
     this.summaryState?.release();
     this.bodyState?.release();
   }
 
-  refresh(cx) {
-    if (this.loading || this.busy) return;
-    const { cwd, on } = location(), context = key();
-    if (context !== this.context) {
-      this.context = context; this.root = null; this.files = []; this.open = null; this.excluded = new Set(); this.confirm = null;
-      this.rows = []; this.error = null; this.note = null; this.watched = null; this.limited = false; this.ahead = { count: 0, upstream: null };
+  refresh(cx, force = false) {
+    const { cwd, on } = location(), next = key();
+    if (next !== this.context?.key) {
+      this.context?.watch?.pending?.cancel();
+      this.context = { key: next, on }; this.loading = false; this.root = null; this.files = []; this.open = null; this.excluded = new Set(); this.confirm = null;
+      this.rows = []; this.error = null; this.note = null; this.limited = false; this.ahead = { count: 0, upstream: null };
     }
     if (!cwd) return;
+    const context = this.context;
+    if (this.loading || this.busy) { if (force) context.pendingRefresh = true; return; }
+    context.pendingRefresh = false;
     this.loading = true;
     cx.spawn(async (cx) => {
       try {
         const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on });
-        if (key() !== context) return;
-        if (top.code !== 0) { this.root = null; this.files = []; this.rows = []; this.open = null; this.error = t("notGit"); return; }
+        if (!this.current(context)) return;
+        if (top.code !== 0) {
+          const watch = context.watch;
+          context.watch = null;
+          watch?.pending?.cancel();
+          this.root = null; this.files = []; this.rows = []; this.open = null; this.error = t("notGit");
+          return;
+        }
         const root = top.stdout.trim();
+        this.watch(root, context, cx);
         const { files, hasHead, limited } = await readChanges(root, on);
+        if (!this.current(context)) return;
         const a = await ahead(root, on);
-        if (key() !== context) return;
+        if (!this.current(context)) return;
         this.root = root; this.on = on; this.hasHead = hasHead; this.files = files; this.limited = limited; this.error = null; this.ahead = a;
         for (const path of [...this.excluded]) if (!files.some((f) => f.path === path)) this.excluded.delete(path);
-        this.watch(root, cx);
         if (this.open && !files.some((f) => f.path === this.open)) { this.open = null; this.rows = []; }
         if (this.open) await this.load(this.open, context);
-      } catch (e) { if (key() === context) this.error = String(e?.message ?? e); }
-      finally { this.loading = false; cx.notify(); }
+      } catch (e) { if (this.current(context)) this.error = String(e?.message ?? e); }
+      finally {
+        if (this.context === context) {
+          this.loading = false;
+          if (context.pendingRefresh && this.current(context)) this.refresh(cx, true);
+        }
+        cx.notify();
+      }
     });
   }
 
   async load(path, context) {
+    if (!this.current(context)) return;
     const file = this.files.find((f) => f.path === path);
     if (!file) return;
+    const token = this.diffToken = (this.diffToken ?? 0) + 1;
+    const current = () => this.current(context) && this.open === path && this.diffToken === token;
     try {
       const d = await fileDiff(this.root, this.on, file, this.hasHead);
       const lines = d.lines ?? [t(d.note === "binary" ? "binaryChanged" : d.note === "unreadable" ? "fileUnreadable" : "noTextDiff")];
-      if (key() !== context || this.open !== path) return;
+      if (!current()) return;
       this.rows = unifiedRows(lines);
       this.diffWidth = Math.max(240, ...this.rows.map((row) => (row.text.length + 1) * 7 + 50));
-    } catch { if (key() === context && this.open === path) this.rows = unifiedRows([t("diffUnreadable")]); }
+    } catch { if (current()) this.rows = unifiedRows([t("diffUnreadable")]); }
   }
 
   pick(path, cx) {
@@ -189,12 +213,12 @@ export class Changes {
 
   // Runs a git change, then refreshes; failures show under the list.
   act(cx, work) {
-    if (this.busy || this.loading || !this.root || this.context !== key()) return;
+    if (this.busy || this.loading || !this.root || !this.current(this.context)) return;
     const context = this.context;
     this.busy = true; this.note = null;
     cx.spawn(async (cx) => {
-      try { if (key() === context) await work(); }
-      catch (e) { if (key() === context) this.note = String(e?.message ?? e); }
+      try { if (this.current(context)) await work(); }
+      catch (e) { if (this.current(context)) this.note = String(e?.message ?? e); }
       finally { this.busy = false; this.refresh(cx); cx.notify(); }
     });
     cx.notify();
@@ -202,18 +226,20 @@ export class Changes {
 
   commit(cx) {
     const summary = this.summaryState.value().trim(), picked = this.included();
-    if (!summary || !picked.length || this.loading || this.context !== key()) return;
-    const body = this.bodyState.value().trim(), root = this.root, on = this.on;
+    if (!summary || !picked.length || this.loading || !this.current(this.context)) return;
+    const body = this.bodyState.value().trim(), root = this.root, on = this.on, context = this.context;
     this.act(cx, async () => {
       try { await commit(root, on, picked.flatMap((f) => (f.from ? [f.from, f.path] : [f.path])), summary, body); }
       catch (e) { throw new Error(t("commitFailed", { error: String(e?.message ?? e) })); }
-      this.summary = ""; this.summaryState.set_value(""); this.bodyState.set_value(""); this.excluded = new Set();
+      if (this.current(context)) {
+        this.summary = ""; this.summaryState.set_value(""); this.bodyState.set_value(""); this.excluded = new Set();
+      }
     });
   }
 
   // Discarding asks once: the first click arms the button, the second discards.
   discard(f, cx) {
-    if (this.busy || this.loading || this.context !== key() || !this.files.includes(f)) return;
+    if (this.busy || this.loading || !this.current(this.context) || !this.files.includes(f)) return;
     if (this.confirm !== f.path) { this.confirm = f.path; cx.notify(); return; }
     this.confirm = null;
     const root = this.root, on = this.on, hasHead = this.hasHead;
@@ -283,7 +309,7 @@ export class Changes {
   }
 
   render(cx) {
-    if (key() !== this.context) this.refresh(cx);
+    if (!this.current(this.context)) this.refresh(cx);
     const th = theme();
     shared("2code.locale");
     if (locale() !== this.inputLocale && !this.remakingInputs) {

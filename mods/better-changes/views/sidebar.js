@@ -466,9 +466,8 @@ export const sidebarMethods = {
         label: local,
         count: `${this.commits.length}${more}`,
         commits: this.commits,
-        withMore: true,
       });
-      return list;
+      return this.historyPage(list);
     }
     const notPulled = (n) => (n ? `${n} not pulled` : null);
     const detail = (...parts) => parts.filter(Boolean).join(" · ");
@@ -497,9 +496,8 @@ export const sidebarMethods = {
         count: `${onDefault.length}${more}`,
         commits: onDefault,
         detail: detail(head.target, notPulled(head.behind)),
-        withMore: true,
       });
-      return list;
+      return this.historyPage(list);
     }
     this.addCommits(list, {
       scope: "remote",
@@ -507,12 +505,11 @@ export const sidebarMethods = {
       count: `${pushed.length}${more}`,
       commits: pushed,
       detail: detail(head?.name, notPulled(this.behind)),
-      withMore: true,
     });
-    return list;
+    return this.historyPage(list);
   },
 
-  addCommits(list, { scope, label, count, commits, detail, withMore = false }) {
+  addCommits(list, { scope, label, count, commits, detail }) {
     if (!commits.length) return;
     const t = theme();
     const collapsed = this.collapsed.has(scope);
@@ -529,14 +526,18 @@ export const sidebarMethods = {
     );
     if (collapsed) return;
     for (const commit of commits) list.child(this.commitRow(commit));
-    if (withMore && !this.commitsDone)
+  },
+
+  historyPage(list) {
+    if (!this.commitsDone)
       list.child(
         Row({ id: "commits-more", onClick: (cx) => this.loadCommits(cx, true) })
           .justify_center()
           .text_size(TEXT.small)
-          .text_color(t.muted)
+          .text_color(theme().muted)
           .child(this.commitsLoading ? "Loading…" : "Load more"),
       );
+    return list;
   },
 
   commitRow(commit) {

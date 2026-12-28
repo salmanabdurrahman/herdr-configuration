@@ -37,7 +37,8 @@ export default class UsageLimits extends View {
     this.act = viewActions(this);
     this.sessionWas = sessionWanted(this.prefs());
     this.seenRefresh = shared(KEY_REFRESH) ?? 0;
-    this.seenAgyEmail = states().agy?.accountEmail ?? shared(KEY_AGY_ACCOUNTS)?.activeEmail ?? null;
+    this.seenAgyEmail = states().agy?.accountEmail ?? null;
+    this.agyRevision = 0;
     if (checking()) return;
     this.tick(cx, true);
     cx.timer.every(TICK_MS, (next) => this.tick(next, false));
@@ -49,9 +50,11 @@ export default class UsageLimits extends View {
 
   syncAgyAccount() {
     const email = shared(KEY_AGY_ACCOUNTS)?.activeEmail ?? null;
-    if (email === this.seenAgyEmail) return false;
-    this.seenAgyEmail = email;
     const st = states();
+    if (email === this.seenAgyEmail && (st.agy?.accountEmail ?? null) === email
+      && !st.agy?.lastGood) return false;
+    this.seenAgyEmail = email;
+    this.agyRevision++;
     if (st.agy?.lastGood || st.agy?.report || st.agy?.accountEmail !== email) {
       setShared(KEY_STATE, {
         ...st,
@@ -87,6 +90,7 @@ export default class UsageLimits extends View {
       return;
     }
     const agyEmail = p.id === "agy" ? (shared(KEY_AGY_ACCOUNTS)?.activeEmail ?? null) : null;
+    const agyRevision = this.agyRevision;
     this.fetching[p.id] = true;
     this.pendingRefresh[p.id] = false;
     this.lastFetchAtS[p.id] = nowS();
@@ -97,7 +101,7 @@ export default class UsageLimits extends View {
         .catch((e) => crashedState(prev, p, e, nowS(), agyEmail));
       this.fetching[p.id] = false;
       const currentEmail = p.id === "agy" ? (shared(KEY_AGY_ACCOUNTS)?.activeEmail ?? null) : null;
-      if (p.id === "agy" && currentEmail !== agyEmail) {
+      if (p.id === "agy" && (currentEmail !== agyEmail || this.agyRevision !== agyRevision)) {
         this.pendingRefresh[p.id] = true;
       } else {
         setShared(KEY_STATE, { ...states(), [p.id]: next });
@@ -169,8 +173,19 @@ export default class UsageLimits extends View {
     for (const p of want) if (!triggered.has(p.id)) this.fetch(p, cx, { force: true });
   }
 
-  drawPanel(t, prefs) {
+  visibleStates() {
     const st = states();
+    const email = shared(KEY_AGY_ACCOUNTS)?.activeEmail ?? null;
+    if (!st.agy) return st;
+    // Render can run before the deferred account sync clears shared state.
+    if ((st.agy.accountEmail ?? null) !== email) {
+      return { ...st, agy: { ...st.agy, report: null, lastGood: null } };
+    }
+    return st.agy.lastGood ? { ...st, agy: { ...st.agy, lastGood: null } } : st;
+  }
+
+  drawPanel(t, prefs) {
+    const st = this.visibleStates();
     const panel = cardModel(st, nowS(), this.providers, prefs, this.activeAccount);
     const session = inPanel(prefs, "session") ? sessionView(this.session?.data, this.session?.title) : null;
     const empty = panelIsEmpty(this, panel, session, prefs);
@@ -193,7 +208,7 @@ export default class UsageLimits extends View {
       });
     }
     const t = theme();
-    const model = barModel(states(), prefs, nowS(), this.providers, this.activeAccount);
+    const model = barModel(this.visibleStates(), prefs, nowS(), this.providers, this.activeAccount);
     const numbers = sessionOnBar(this.session?.data, prefs);
     const room = this.width ? this.width - BAR_PADDING_W - sessionNumbersWidth(numbers) : Infinity;
     return statusBar({

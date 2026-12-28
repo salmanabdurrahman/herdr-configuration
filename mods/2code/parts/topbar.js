@@ -24,18 +24,22 @@ export class Topbar {
 
   // What the bar describes: the focused folder on its machine.
   static key() {
-    const { cwd, on } = here();
-    return `${on ?? ""}:${cwd ?? ""}`;
+    const { cwd, on, space, branch } = here();
+    return JSON.stringify([on, cwd, space?.id, branch]);
   }
 
   refresh(cx) {
     const { cwd, on, branch } = here();
-    if (this.busy || !cwd) return;
     const key = Topbar.key();
-    this.busy = true;
+    if (this.context?.key !== key) this.context = { key };
+    const context = this.context;
+    if (context.loading || !cwd) return;
+    context.loading = true;
+    const current = () => this.context === context && Topbar.key() === key;
     cx.spawn(async (cx) => {
       try {
         const repo = await repoOf(cwd, on);
+        if (!current()) return;
         let add = 0, del = 0;
         if (repo) {
           const head = await git(repo.top, ["rev-parse", "--verify", "HEAD"], on);
@@ -46,14 +50,15 @@ export class Topbar {
           }
           const fresh = await git(repo.top, [...READ, "ls-files", "--others", "--exclude-standard"], on);
           for (const path of fresh.out.split("\n").filter(Boolean).slice(0, 50)) {
+            if (!current()) return;
             const text = await readTextFile(`${repo.top}/${path}`, { on }).catch(() => null);
             if (text && !text.includes("\0")) add += text.split("\n").length - Number(text.endsWith("\n"));
           }
-          this.pullRequest(repo.top, branch, on, cx);
+          if (current()) this.pullRequest(repo.top, branch, on, cx);
         }
-        if (Topbar.key() === key) { this.repo = repo; this.stats = { add, del }; this.key = key; }
+        if (current()) { this.repo = repo; this.stats = { add, del }; context.ready = true; }
       } catch {}
-      finally { this.busy = false; cx.notify(); }
+      finally { context.loading = false; cx.notify(); }
     });
   }
 
@@ -108,8 +113,9 @@ export class Topbar {
     const sidebar = find(layout(), "sidebar");
     // Another space or folder than the last refresh: refresh now, and show what
     // Herdr knows until it lands rather than the previous project's numbers.
-    const current = this.key === Topbar.key();
-    if (!current) this.refresh(cx);
+    const key = Topbar.key();
+    const current = this.context?.key === key && this.context.ready;
+    if (this.context?.key !== key) this.refresh(cx);
     const repo = current ? this.repo : null;
     const saved = repo ? savedProjects().find((p) => p.path === repo.main && (p.machine ?? null) === (on ?? null)) : null;
     const name = repo ? projectName(saved ?? { path: repo.main }) : space?.name ?? "";

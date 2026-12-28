@@ -53,29 +53,28 @@ export class Files {
     cx.timer.every(10000, (cx) => { if (window()?.visible !== false) this.refresh(cx); });
   }
 
-  watch(root, cx) {
-    if (this.on || this.watched === root) return;
-    this.watchHandle?.cancel?.();
-    this.watchHandle = null;
-    this.watched = root;
-    const context = this.context;
+  watch(root, context, cx) {
+    if (context.on || context.watch?.root === root) return;
+    context.watch?.pending?.cancel();
+    const watch = { root };
+    context.watch = watch;
     cx.spawn(async (cx) => {
       try {
-        while (this.context === context) {
-          const handle = watchFolder(root);
-          this.watchHandle = handle;
-          await handle;
-          if (this.current(context)) this.refresh(cx);
+        while (this.current(context) && context.watch === watch) {
+          watch.pending = watchFolder(root);
+          const paths = await watch.pending;
+          if (paths.length && context.watch === watch && this.current(context)) this.refresh(cx, true);
         }
-      } catch {
-        if (this.context === context) this.watched = null;
+      } catch {} finally {
+        if (context.watch === watch) context.watch = null;
       }
     });
   }
 
   close() {
-    this.watchHandle?.cancel?.();
-    this.watchHandle = null;
+    const context = this.context;
+    this.context = null;
+    context?.watch?.pending?.cancel();
   }
 
   current(context) {
@@ -91,32 +90,41 @@ export class Files {
     if (entries.length > PER_FOLDER || used + entries.length > TOTAL) this.limited = true;
   }
 
-  refresh(cx) {
+  refresh(cx, force = false) {
     const { cwd, on } = location(), next = key();
     if (next !== this.context?.key) {
-      if (this.context) this.saved.set(this.context.key, { folders: this.folders });
+      if (this.context) {
+        this.saved.set(this.context.key, { folders: this.folders });
+        this.context.watch?.pending?.cancel();
+      }
       const saved = this.saved.get(next);
       this.context = { key: next, cwd, on }; this.root = cwd; this.on = on; this.entries = new Map(); this.folders = new Set(saved?.folders);
-      this.pending = new Set(); this.marks = {}; this.dirty = new Set(); this.ignored = new Set(); this.watched = null; this.error = null; this.limited = false;
+      this.pending = new Set(); this.marks = {}; this.dirty = new Set(); this.ignored = new Set(); this.error = null; this.limited = false;
       this.loading = false;
     }
-    if (!cwd || this.loading) return;
+    if (!cwd) return;
     const context = this.context;
+    if (this.loading) { if (force) context.pendingRefresh = true; return; }
+    context.pendingRefresh = false;
     this.loading = true;
     this.limited = false;
     cx.spawn(async (cx) => {
       try {
+        this.watch(cwd, context, cx);
         for (const path of ["", ...this.folders]) {
           if (!this.current(context)) return;
           await this.loadFolder(path, context);
         }
+        if (!this.current(context)) return;
         const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on }).catch(() => null);
+        if (!this.current(context)) return;
         const marks = {}, dirty = new Set(), ignored = new Set();
         if (top?.code === 0) {
           const root = top.stdout.trim();
           // Ignored files and folders (folders end with "/"), to dim them.
           const ign = await exec("git", [...READ, "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z"], { cwd: root, on }).catch(() => null);
           if (ign?.code === 0) for (const p of ign.stdout.split("\0").filter(Boolean).slice(0, TOTAL)) ignored.add(`${root}/${p.replace(/\/$/, "")}`);
+          if (!this.current(context)) return;
           const status = await exec("git", [...READ, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"], { cwd, on }).catch(() => null);
           if (status?.code === 0) for (const entry of status.stdout.split("\0").filter(Boolean).slice(0, TOTAL)) {
             const xy = entry.slice(0, 2), path = `${root}/${entry.slice(3)}`;
@@ -125,9 +133,15 @@ export class Files {
           }
         }
         if (!this.current(context)) return;
-        this.marks = marks; this.dirty = dirty; this.ignored = ignored; this.error = null; this.watch(cwd, cx);
+        this.marks = marks; this.dirty = dirty; this.ignored = ignored; this.error = null;
       } catch (e) { if (this.current(context)) this.error = String(e); }
-      finally { if (this.context === context) this.loading = false; cx.notify(); }
+      finally {
+        if (this.context === context) {
+          this.loading = false;
+          if (context.pendingRefresh && this.current(context)) this.refresh(cx, true);
+        }
+        cx.notify();
+      }
     });
   }
 
@@ -189,7 +203,7 @@ export class Files {
     if (key() !== this.context?.key) this.refresh(cx);
     // File operations (menu, dialogs) ask for a refresh through shared state.
     const asked = shared("2code.filesRefresh");
-    if (asked && asked !== this.asked) { this.asked = asked; this.refresh(cx); }
+    if (asked && asked !== this.asked) { this.asked = asked; this.refresh(cx, true); }
     const th = theme();
     shared("2code.locale");
     return v_flex().id("files").size_full().min_h(0).bg(th.background).text_color(th.foreground).text_size(13)
