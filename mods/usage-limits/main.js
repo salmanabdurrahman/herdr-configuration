@@ -1,5 +1,5 @@
 import { View } from "gpui-kit";
-import { checking, closeOverlay, props, setShared, shared, theme, window } from "herdr";
+import { checking, closeOverlay, props, setShared, settings, shared, theme, window } from "herdr";
 import { providersFor } from "./providers/index.js";
 import { KEY_PREFS, KEY_REFRESH, KEY_STATE, nowS, refreshCooling, states, viewActions } from "./actions.js";
 import { runProviderHelper, readRouterUsage } from "./io/helpers.js";
@@ -20,6 +20,7 @@ const ROUTER_MANUAL_COOLDOWN_S = 30;
 const KEY_ROUTER_CACHE = "usage-limits.router-quota";
 let routerInFlight = false;
 let lastRouterAttempt = null;
+const routerCooling = (now) => lastRouterAttempt != null && now - lastRouterAttempt < ROUTER_MANUAL_COOLDOWN_S;
 const KEY_AGY_ACCOUNTS = "agy-accounts.v1";
 
 export default class UsageLimits extends View {
@@ -29,7 +30,11 @@ export default class UsageLimits extends View {
     this.source = this.settingsPage ? p.source : p;
     this.providers = providersFor(this.source);
     this.act = viewActions(this);
-    if (this.settingsPage) return;
+    if (this.settingsPage) {
+      this.settingsFocus = cx.focus_handle();
+      this.settingsFocus.focus();
+      return;
+    }
     Object.assign(this, {
       width: 0, usageOpen: false,
       lastFetchAtS: {}, fetching: {}, pendingRefresh: {},
@@ -43,7 +48,14 @@ export default class UsageLimits extends View {
     cx.timer.every(1000, (next) => {
       if (window()?.visible === false) return;
       this.fetchNewlyWanted(next, this.prefs());
-      if (this.usageOpen) this.refreshRouter(next);
+      if (this.usageOpen) {
+        this.refreshRouter(next);
+        const cooling = routerCooling(nowS());
+        if (cooling !== this.wasRouterCooling) {
+          this.wasRouterCooling = cooling;
+          next.notify();
+        }
+      }
     });
   }
 
@@ -144,9 +156,13 @@ export default class UsageLimits extends View {
   drawPanel(t, prefs) {
     const st = this.visibleStates();
     const panel = cardModel(st, nowS(), this.providers, prefs);
+    const viewport = globalThis.window?.viewport_size?.();
+    const zoom = settings().zoom;
     const draw = {
       t, act: this.act, prefs, providers: this.providers, hovered: this.hovered, cooling: refreshCooling(),
+      viewport: viewport && { width: viewport.width / zoom, height: viewport.height / zoom },
       router: shared(KEY_ROUTER_CACHE), routerLoading: this.routerLoading, routerError: this.routerError,
+      routerCooling: routerCooling(nowS()),
       close: (cx) => this.setUsageOpen(false, cx),
       refreshRouter: (cx) => this.refreshRouter(cx, true),
     };
@@ -164,7 +180,7 @@ export default class UsageLimits extends View {
     if (checking() || !this.usageOpen || routerInFlight || window()?.visible === false) return;
     const now = nowS();
     const last = Math.max(shared(KEY_ROUTER_CACHE)?.at ?? 0, lastRouterAttempt ?? 0);
-    if (manual ? lastRouterAttempt != null && now - lastRouterAttempt < ROUTER_MANUAL_COOLDOWN_S : now - last < ROUTER_REFRESH_S) return;
+    if (manual ? routerCooling(now) : now - last < ROUTER_REFRESH_S) return;
     this.routerLoading = routerInFlight = true;
     lastRouterAttempt = now;
     this.routerError = null;
@@ -184,12 +200,12 @@ export default class UsageLimits extends View {
   render(cx) {
     const prefs = this.prefs();
     if (this.settingsPage) {
-      return settingsPanel(this.visibleStates(), { t: theme(), act: this.act, prefs, providers: this.providers },
+      return settingsPanel(this.visibleStates(), { t: theme(), act: this.act, prefs, providers: this.providers, focus: this.settingsFocus },
         () => closeOverlay(props().overlay));
     }
     const t = theme();
     const model = barModel(this.visibleStates(), prefs, nowS(), this.providers);
-    const room = this.width ? this.width - BAR_PADDING_W : Infinity;
+    const room = this.width ? this.width / settings().zoom - BAR_PADDING_W : Infinity;
     return statusBar({
       model, density: chooseDensity(model, room, prefs.showBars), border: props()?.border,
       onResize: this.act.resize, open: this.usageOpen,

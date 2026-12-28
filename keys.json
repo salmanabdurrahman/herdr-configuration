@@ -61,7 +61,10 @@
   },
   "layout:2code": {
     "cmd-w": "2code.closeTab",
-    "cmd-shift-w": "2code.closePane"
+    "cmd-shift-w": "2code.closePane",
+    "cmd-shift-e": "2code.focusSidebar",
+    "ctrl-shift-j": "2code.focusSidebar",
+    "cmd-shift-f10": "2code.tabMenu"
   },
   "terminal": {
     "cmd-f": "terminal.search",

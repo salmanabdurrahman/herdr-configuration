@@ -397,12 +397,15 @@ export function Menu({
   open,
   onOpenChange,
   focus,
+  triggerFocus,
+  cursor,
   trigger,
-  children,
+  items,
   width = 200,
   anchor = "top_right",
 }) {
   const t = theme();
+  const options = items.filter((item) => typeof item.onClick === "function");
   const body = v_flex()
     .id(`${id}-body`)
     .w(width)
@@ -414,18 +417,44 @@ export function Menu({
     .bg(t.popover)
     .text_color(t.foreground)
     .track_focus(focus)
-    .on_key_down((event, cx) => {
-      if (event.key !== "escape") return;
-      cx.stop_propagation();
+    .role("menu")
+    .on_action("overlay.close", (_event, cx) => {
       onOpenChange(false, cx);
+      triggerFocus.focus();
+      cx.stop_propagation();
     })
-    .children(children);
+    .on_key_down((event, cx) => {
+      if (event.key === "escape") {
+        onOpenChange(false, cx);
+        triggerFocus.focus();
+      } else if (!options.length) return;
+      else if (event.key === "down") cursor.at = (cursor.at + 1) % options.length;
+      else if (event.key === "up") cursor.at = (cursor.at + options.length - 1) % options.length;
+      else if (event.key === "enter") options[cursor.at]?.onClick(cx);
+      else return;
+      cx.stop_propagation();
+      cx.notify();
+    });
+  let index = 0;
+  body.children(items.map((item) => typeof item.onClick === "function"
+    ? MenuOption({ ...item, active: index++ === cursor.at }) : item));
   return Popover.new(id)
     .open(open)
     .anchor(anchor)
     .track_focus(focus)
-    .on_open_change((value, cx) => onOpenChange(value, cx))
-    .trigger(trigger)
+    .on_open_change((value, cx) => {
+      if (value) cursor.at = 0;
+      onOpenChange(value, cx);
+    })
+    .trigger(trigger.role("button").track_focus(triggerFocus).tab_stop(true)
+      .focus((el) => el.bg(t.selected))
+      .on_key_down((event, cx) => {
+        if (open || !["enter", "space", "down"].includes(event.key)) return;
+        cursor.at = 0;
+        cx.stop_propagation();
+        onOpenChange(true, cx);
+        focus.focus();
+      }))
     .when(open, (el) => el.content(body));
 }
 
@@ -446,7 +475,7 @@ export function MenuDivider() {
   return div().h(1).my(4).bg(t.border);
 }
 
-export function MenuOption({ id, icon, label, selected, onClick }) {
+function MenuOption({ id, icon, label, selected, active, onClick }) {
   const t = theme();
   return h_flex()
     .id(id)
@@ -460,6 +489,7 @@ export function MenuOption({ id, icon, label, selected, onClick }) {
     .text_size(TEXT.menu)
     .role("menu_item_radio")
     .aria_selected(Boolean(selected))
+    .when(active, (el) => el.bg(t.selected).aria_active_descendant())
     .hover((s) => s.bg(t.hover))
     .on_click((_e, cx) => onClick(cx))
     .child(Icon(icon, 14).text_color(t.muted))

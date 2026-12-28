@@ -40,7 +40,7 @@ export function routerGroups(router, now, prefs) {
     const known = PROVIDERS.find((p) => p.id === account.provider);
     const id = `router-${account.key ?? `${account.provider}-${account.slot}`}`;
     const name = `${known?.name ?? "9router connection"} · ${account.slot}`;
-    providers.push({ id, name, icon: known?.icon ?? "icons/gauge.svg", iconId: known?.id ?? "router" });
+    providers.push({ id, name, icon: known?.icon ?? "mods/usage-limits/icons/gauge.svg", iconId: known?.id ?? "router" });
     const windows = windowsFor(account);
     const reading = windows.length ? okReport("9router", now, windows, null, account.observedAt ?? router.at) : null;
     states[id] = account.error

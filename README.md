@@ -14,13 +14,24 @@ This repository tracks the personal files in the live Herdr App home (`~/.config
 | Persisted app state | Exclude `layouts/.state/`, `view.json`, `shared.json`, `data/`, `seen.json`, `installed.json`, and window state. These store remembered appearance overrides, session selections, mod state, or app bookkeeping. Some preferences live only there and are not restored by this repository. |
 | Transient or machine-local files | Exclude sockets, error files, caches, temporary credential files, update metadata, editor recovery, and tooling state. Do not add credentials or account data. Keep machine-specific notes outside the allowlist by default. |
 
+## Layout and appearance
+
+- `2code` owns its terminal font, size, and padding. `main-custom` inherits the global appearance settings. Choose `2code-light` or `2code-dark` in the theme picker to use the personal palettes; the picker remembers its selection per layout.
+- For personal mods, use `chrome` for navigation and status bars, `background` for work areas, and `popover` for overlays. Use `raised` for controls, `hover` and `selected` for their states, and `accent` for focus. Keep palette values in theme files rather than in view builders.
+
 ## 2code project sidebar
 
 - Expand a project to see its open terminal tabs. A split tab appears once, editor-only tabs stay in the top tab strip, and idle terminals remain listed.
 - When a split pane is zoomed, its tab shows the same accent-colored zoom indicator as Herdr’s built-in tab bar. The indicator disappears when the split is restored.
 - Select a row to open that exact tab. The sidebar uses the same names, program icons, and status indicators as the tab strip. Branch stays in the topbar and in the row tooltip for context.
 - The `+` beside a project opens a shell tab in that project's active space (or its first open space). If the project has no open space, it opens one at the saved project folder on the same machine. The `+` beside **Projects** still adds a project.
-- The top tab strip has a single **New Terminal** button, with no template dropdown. It still honors the project's optional terminal init script. The `2code` UI does not create or remove worktrees; existing worktrees, branches, and template settings on disk are left intact.
+- The top tab strip has a single **New Terminal** button, with no template dropdown. It still honors the project's optional terminal init script. Startup commands run only in the new shell identified by the `herdr-app` CLI; if the CLI cannot confirm the terminal, 2code does not send the commands. The `2code` UI does not create or remove worktrees; existing worktrees, branches, and template settings on disk are left intact.
+
+## Keyboard controls
+
+- In `2code`, `Cmd+Shift+E` or `Ctrl+Shift+J` focuses the project sidebar. Use the arrows to choose a project or terminal tab, then `Shift+F10` to open its menu. `Cmd+Shift+F10` opens the active tab’s menu from the workspace.
+- When a `2code` tab, project, file, or Open In menu is open, use `↑` / `↓` to move, `Enter` to choose, and `Esc` to dismiss. In Better Changes, focus **Options** or **Commit options** and press `Enter`, `Space`, or `↓` to open the menu, then use the same menu keys. Choosing a commit mode does not commit.
+- In **Usage Settings**, use `Tab` / `Shift+Tab` to move between controls, `Space` to toggle a checkbox, and `Esc` to close. Unavailable Usage actions, such as refresh during cooldown, are skipped by Tab.
 
 ## 2code file operations
 
@@ -40,8 +51,8 @@ This repository tracks the personal files in the live Herdr App home (`~/.config
 
 ## Usage
 
-- Click the status-bar usage indicator to open the **Usage** popup at the bottom right. Direct account quota still uses the existing providers and preferences. The gear opens **Usage Settings** in a centered dialog that fits its content and scrolls when space is limited; `Esc` or the back arrow closes Settings.
-- **Usage → 9router** shows the last cached reading for active connections. While the popup is open and the window is visible, it refreshes when the reading is five minutes old. Refresh can also be requested manually, with a 30-second cooldown. A failed refresh preserves the previous reading. If only one active connection fails, its last reading is retained and marked cached while successful readings update. Removed connections are dropped after a successful refresh. If 9router returns an authentication or rate-limit error during a batch, the helper does not request any more quotas in that batch; successful readings still update and skipped connections keep their cached readings when available. Cards use the same percentage, bar, and reset formatting as direct providers. Shared quota windows appear once per connection; numbers are not inferred from model traffic. Unsupported readings show **Quota not available**. Custom OpenAI-compatible connections are omitted from Herdr quota checks and remain configured in 9router.
+- Click the status-bar usage indicator to open the **Usage** popup at the bottom right. It shrinks on short or narrow windows and keeps the quota list scrollable. Direct account quota still uses the existing providers and preferences. The gear opens **Usage Settings** in a centered dialog that fits its content and scrolls when space is limited; `Esc` or the back arrow closes Settings.
+- **Usage → 9router** shows the last cached reading for active connections. While the popup is open and the window is visible, it refreshes when the reading is five minutes old. Refresh can also be requested manually, with a 30-second cooldown. The button is disabled while a refresh is running or cooling down. A failed refresh preserves the previous reading. If only one active connection fails, its last reading is retained and marked cached while successful readings update. Removed connections are dropped after a successful refresh. If 9router returns an authentication or rate-limit error during a batch, the helper does not request any more quotas in that batch; successful readings still update and skipped connections keep their cached readings when available. Cards use the same percentage, bar, and reset formatting as direct providers. Shared quota windows appear once per connection; numbers are not inferred from model traffic. Unsupported readings show **Quota not available**. Custom OpenAI-compatible connections are omitted from Herdr quota checks and remain configured in 9router.
 - Live refresh requires Python 3 and uses only `http://127.0.0.1:20128`, with no proxy or redirects. The helper checks for one loopback-only listener owned by the current user, checks dashboard health, and rechecks the listener before login. If a check fails, the previous cached reading stays visible. These checks guard against configuration mistakes; local HTTP does not authenticate the listener. The helper uses the macOS login Keychain item `herdr-9router-dashboard`, account `9router-local`. Password and session cookie stay in helper memory; only normalized quota results are cached in Herdr shared state. The dashboard quota endpoint can refresh upstream credentials. Closing Usage stops new automatic refreshes; opening Settings does not start one.
 
 ## Smoke testing
@@ -58,6 +69,7 @@ Use a disposable Git repo and a separate Herdr window. `HERDR_APP_HOME` selects 
 - With an unsaved editor open, change the fixture again from outside Herdr before confirming Save and Close. Check that the external edit stays on disk and the editor remains open with its unsaved changes. Close only the disposable tab directly and reopen the file: confirm the recovery banner appears without replacing the disk contents.
 - Check both `herdr-app status` and the scratch app log. A callback error can appear in the log even when the status reports no errors.
 - In `2code` and `main-custom`, split a tab and zoom and unzoom a pane in Paper and Graphite. The tab indicator should appear only while the pane is zoomed. In `2code`, request close on a zoomed editor with unsaved changes and cancel; the tab and file should remain unchanged. Request close again and save; only the editor tab should close, and the draft should be written to its file.
+- In Paper and Graphite, open a `2code` menu by shortcut and check that `↑` from the first item wraps to the last, `Enter` activates only the highlighted item, and `Esc` dismisses the menu. In Usage Settings, check forward and reverse `Tab` order, visible focus, and a single toggle per `Space`. In Better Changes, open **Options** and **Commit options** from their triggers; check that navigation skips headings, `Esc` returns focus to the trigger, and changing commit mode leaves `HEAD` unchanged. Use a disposable repo for this check.
 - Exercise `Cmd+W`, `Cmd+Shift+W`, and the tab menu in the scratch window. The app command bus can exercise mod commands without GUI automation, but does not verify keyboard routing or pointer clicks.
 
 ## Maintenance

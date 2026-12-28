@@ -13,12 +13,16 @@ import { icon, dot, tabPane, terminalTabName, terminalTabIcon } from "../lib/ui.
 import { openDiffDialog } from "./diff.js";
 
 export class Tabs {
-  static COMMANDS = ["newTerminal", "diff", "find", "closeTab", "closePane"];
+  static COMMANDS = ["newTerminal", "diff", "find", "closeTab", "closePane", "tabMenu"];
 
   command(name, cx) {
     if (name === "closeTab" || name === "closePane") {
       this.closeFromKey(name === "closePane", cx);
       return;
+    }
+    if (name === "tabMenu") {
+      const { tab, space } = focused() ?? {};
+      if (tab && space) this.tabMenu(tab, space);
     }
     if (name === "newTerminal") this.newTerminal(cx);
     if (name === "diff") openDiffDialog();
@@ -67,6 +71,10 @@ export class Tabs {
     });
   }
 
+  tabMenu(id, space) {
+    openOverlay({ mod: "2code", kind: "popup", width: 200, props: { part: "menu", kind: "tab", target: { id, space } } });
+  }
+
   tab(c, th, all) {
     const file = editorOf(c.id);
     const pane = tabPane(c, all) ?? all.find((p) => p.tab === c.id);
@@ -79,7 +87,7 @@ export class Tabs {
       .bg(c.active ? th.raised : th.chrome)
       .text_color(c.active ? th.foreground : th.muted).hover((s) => s.text_color(th.foreground))
       .on_click(() => run("tab.select", { id: c.id }))
-      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "2code", kind: "popup", width: 200, props: { part: "menu", kind: "tab", target: { id: c.id, space: here().space?.id } } }); })
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.tabMenu(c.id, here().space?.id); })
       .child(glyph)
       .child(div().min_w(0).truncate().child(name))
       .when(Boolean(c.zoomed), (el) => el.child(div().id(`tab-zoom-${c.id}`).flex_none().tooltip(t("paneZoomed")).accessibility_label(t("paneZoomed"))

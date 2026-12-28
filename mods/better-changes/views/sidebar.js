@@ -22,7 +22,6 @@ import {
   Menu,
   MenuLabel,
   MenuDivider,
-  MenuOption,
   TextBox,
   SplitButton,
   SplitTrigger,
@@ -146,13 +145,14 @@ export const sidebarMethods = {
 
   renderMore() {
     const option = (group, choice, selected, set) =>
-      MenuOption({
+      ({
         id: `${group}-${choice.id}`,
         icon: choice.icon,
         label: choice.label,
         selected,
         onClick: (cx) => {
           this.menuOpen = false;
+          this.menuTriggerFocus.focus();
           set(choice.id, cx);
           cx.notify();
         },
@@ -161,12 +161,14 @@ export const sidebarMethods = {
       id: "more",
       open: this.menuOpen,
       focus: this.menuFocus,
+      triggerFocus: this.menuTriggerFocus,
+      cursor: this.menuCursor,
       onOpenChange: (open, cx) => {
         this.menuOpen = open;
         cx.notify();
       },
       trigger: IconButton({ id: "more-trigger", icon: "more", label: "Options" }),
-      children: [
+      items: [
         MenuLabel("Changes"),
         ...VIEWS.map((v) =>
           option("view", v, this.view === v.id, (id, cx) => this.setView(id, cx)),
@@ -277,38 +279,43 @@ export const sidebarMethods = {
 
   renderCommitMenu() {
     const amend = this.commitMode === "amend";
-    const choose = (mode) => (cx) => this.setCommitMode(mode, cx);
+    const choose = (mode) => (cx) => {
+      this.setCommitMode(mode, cx);
+      this.commitMenuTriggerFocus.focus();
+    };
     const options = [
-      MenuOption({
+      {
         id: "mode-commit",
         icon: "commit",
         label: "Commit",
         selected: !amend,
         onClick: choose("commit"),
-      }),
+      },
     ];
     if (this.hasHead) {
       options.push(
-        MenuOption({
+        {
           id: "mode-amend",
           icon: "amend",
           label: "Amend",
           selected: amend,
           onClick: choose("amend"),
-        }),
+        },
       );
     }
     return Menu({
       id: "commit-menu",
       open: this.commitMenuOpen,
       focus: this.commitMenuFocus,
+      triggerFocus: this.commitMenuTriggerFocus,
+      cursor: this.commitMenuCursor,
       anchor: "bottom_right",
       onOpenChange: (open, cx) => {
         this.commitMenuOpen = open;
         cx.notify();
       },
       trigger: SplitTrigger({ id: "commit-options", label: "Commit options" }),
-      children: options,
+      items: options,
     });
   },
 

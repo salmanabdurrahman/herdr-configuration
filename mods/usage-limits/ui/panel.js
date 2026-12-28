@@ -6,7 +6,7 @@ import { nowS } from "../actions.js";
 import { limitsGroup, spendLine } from "./card.js";
 
 export function limitsPanel(model, panel) {
-  const { t, act, cooling, router, routerLoading, routerError } = panel;
+  const { t, act, cooling, router, routerLoading, routerError, routerCooling } = panel;
   const body = v_flex().id("ul-usage-body").flex_1().min_h(0).overflow_y_scrollbar().p(12).gap(10);
   if (model.empty) body.child(div().text_color(t.dim).child("No direct account readings to show."));
   model.groups.forEach((g, i) => {
@@ -16,12 +16,16 @@ export function limitsPanel(model, panel) {
   body.child(rule(t)).child(v_flex().flex_none().gap(6)
     .child(h_flex().items_center().justify_between()
       .child(div().font_semibold().child("9router"))
-      .child(iconButton({ id: "ul-router-refresh", icon: "refresh", label: "Refresh 9router quota", enabled: !routerLoading, onClick: panel.refreshRouter }, t)))
+      .child(iconButton({ id: "ul-router-refresh", icon: "refresh", label: routerCooling && !routerLoading ? "9router refresh is on cooldown" : "Refresh 9router quota",
+        enabled: !routerLoading && !routerCooling, onClick: panel.refreshRouter }, t)))
     .when(routerLoading || !router || Boolean(routerError), (e) => e.child(div().text_color(t.dim)
       .child(routerLoading ? "Reading quota…" : routerError ? `${routerError}${router ? " Showing previous reading." : ""}` : "Waiting for quota refresh…")))
     .when(Boolean(router?.accounts && !visibleRouterAccounts(router).length), (e) => e.child(div().text_color(t.dim).child("No active connections."))));
   for (const group of routerGroups(router, nowS(), panel.prefs)) body.child(rule(t)).child(limitsGroup(group, true, panel));
-  return v_flex().w(460).h(420).min_h(0).rounded(8).border(1).border_color(t.border).shadow_lg()
+  // Leave room for the status bar, bottom clearance, and a window-edge margin.
+  const width = Math.min(460, Math.max(0, (panel.viewport?.width ?? 484) - 24));
+  const height = Math.min(420, Math.max(0, (panel.viewport?.height ?? 476) - 56));
+  return v_flex().w(width).h(height).min_h(0).rounded(8).border(1).border_color(t.border).shadow_lg()
     .bg(t.popover).text_color(t.foreground).text_size(12)
     .child(h_flex().h(40).px(12).flex_none().items_center().gap(6).border_b(1).border_color(t.border)
       .child(iconButton({ id: "ul-close", icon: "back", label: "Close Usage", enabled: true, onClick: panel.close }, t))

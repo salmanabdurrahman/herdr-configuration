@@ -8,13 +8,15 @@ import { reveal } from "../lib/os.js";
 import { openFile, requestEditor, baseName } from "../lib/editor.js";
 import { createFile, createFolder, rename, remove, removePermanently, openDefault, parentOf } from "../lib/fileops.js";
 import { icon, button } from "../lib/ui.js";
+import { focusMenu, menuKeys, menuRow } from "./menu.js";
 import { dialogFrame } from "./dialogs.js";
 
 const refresh = () => setShared("2code.filesRefresh", Date.now());
 
 export class FileMenu {
-  init(p) {
+  init(p, cx) {
     this.p = p;
+    focusMenu(this, cx);
   }
 
   items() {
@@ -48,9 +50,11 @@ export class FileMenu {
   render() {
     const th = theme();
     if (this.busy) return div();
-    return v_flex().id("file-menu").size_full().p(4).gap(1).bg(th.popover).text_color(th.foreground).text_size(13)
-      .children(this.items().map(([glyph, label, action], i) => h_flex().id(`fm-${i}`).h(28).px(8).gap(8).items_center().rounded(5).cursor_pointer()
-        .hover((s) => s.bg(th.hover)).on_click((_e, cx) => this.pick(action, cx))
+    const list = this.items();
+    const root = v_flex().id("file-menu").size_full().p(4).gap(1).bg(th.popover).text_color(th.foreground).text_size(13);
+    return menuKeys(root, this, list, (item, cx) => this.pick(item[2], cx))
+      .children(list.map(([glyph, label, action], i) => menuRow(h_flex().id(`fm-${i}`).h(28).px(8).gap(8)
+        .items_center().rounded(5).cursor_pointer(), i === this.at, label, th).on_click((_e, cx) => this.pick(action, cx))
         .child(icon(glyph, 13).text_color(th.muted)).child(div().flex_1().truncate().child(label))));
   }
 }

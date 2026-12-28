@@ -9,9 +9,7 @@ import { t, resolveLocale } from "../lib/i18n.js";
 import { place, repoOf } from "../lib/git.js";
 import { savedProjects, addProject, projectKey, projectName } from "../lib/projects.js";
 import { githubOwner, githubAvatar } from "../lib/os.js";
-import { icon, stop, dot, worst, find, alpha, tabPane, terminalTabName, terminalTabIcon } from "../lib/ui.js";
-
-const RAIL = 160; // narrower than this, the sidebar draws only project tiles
+import { icon, stop, dot, worst, find, alpha, tabPane, terminalTabName, terminalTabIcon, SIDEBAR_RAIL_WIDTH } from "../lib/ui.js";
 
 // The brand: Herdr's mark and name, and on hover a slot-machine flip to
 // 2code's: the shown one rolls out first, the other rolls in a beat later;
@@ -22,7 +20,7 @@ export class SidebarHeader {
     this.hover = false;
   }
 
-  layer(id, logo, text, shown, away, th) {
+  layer(id, logo, text, shown, away, th, showName) {
     // The policy set with the new target is the one that runs: arriving
     // layers wait a beat and ease out, leaving ones ease in right away.
     const move = shown ? { duration: 380, delay: 70, easing: "ease-out" } : { duration: 260, easing: "ease-in" };
@@ -32,24 +30,26 @@ export class SidebarHeader {
       .transition("top", move)
       .transition("opacity", fade)
       .child(image(logo).size(20).flex_none().rounded(5))
-      .child(div().text_size(15).font_semibold().text_color(th.foreground).child(text));
+      .when(showName, (el) => el.child(div().text_size(15).font_semibold().text_color(th.foreground).child(text)));
   }
 
   render() {
     const th = theme(), w = window();
-    const narrow = (find(layout(), "sidebar")?.size?.px ?? 250) < RAIL;
+    const width = find(layout(), "sidebar")?.size?.px ?? 250;
+    const narrow = width < SIDEBAR_RAIL_WIDTH;
     // macOS draws its window buttons at the layout's traffic_lights spot
     // (vertically centered on this 52px row); on the rail they fill it.
     const lights = w?.platform === "macos" && w?.titlebar === "none" && !w?.fullscreen;
     if (lights && narrow) return div().size_full().bg(th.chrome);
+    const showName = width >= (lights ? 226 : 182);
     return h_flex().id("brand-row").size_full().px(narrow ? 0 : 16).items_center().bg(th.chrome)
       .when(lights && !narrow, (el) => el.pl(76))
       .on_hover((h, cx) => { if (this.hover !== h) { this.hover = h; cx.notify(); } })
       .when(narrow, (el) => el.justify_center())
-      .when(!narrow, (el) => el.justify_between().child(div().relative().w(110).h(24).overflow_hidden()
-        .child(this.layer("brand-herdr", "frame/welcome/herdr.png", "Herdr", !this.hover, -26, th))
-        .child(this.layer("brand-2code", "mods/2code/icons/2code.png", "2Code", this.hover, 26, th))))
-      .child(div().id("sidebar-toggle").size(24).flex().items_center().justify_center().rounded(6).text_color(th.dim)
+      .when(!narrow, (el) => el.justify_between().child(div().relative().w(110).min_w(0).h(24).overflow_hidden()
+        .child(this.layer("brand-herdr", "frame/welcome/herdr.png", "Herdr", !this.hover, -26, th, showName))
+        .child(this.layer("brand-2code", "mods/2code/icons/2code.png", "2Code", this.hover, 26, th, showName))))
+      .child(div().id("sidebar-toggle").size(24).flex_none().flex().items_center().justify_center().rounded(6).text_color(th.dim)
         .hover((s) => s.bg(th.hover).text_color(th.foreground)).on_mouse_down("left", stop)
         .on_click(() => run("layout.toggle", { id: "sidebar" }))
         .child(icon("sidebar", 15)));
@@ -258,6 +258,10 @@ export class Sidebar {
       else if (!this.closed[row.p.key]) this.toggle(row.p.key);
     } else if ((k === "enter" || k === "space") && row) {
       if (row.tab) run("tab.select", { id: row.tab.id }); else this.openProject(row.p);
+    } else if (k === "f10" && e.modifiers?.shift && row) {
+      if (row.tab) {
+        openOverlay({ mod: "2code", kind: "popup", width: 200, props: { part: "menu", kind: "tab", target: { id: row.tab.id, space: row.space.id } } });
+      } else this.menu(row.p);
     } else if (k === "escape") {
       const pane = focused()?.pane;
       if (pane) run("pane.focus", { pane });
@@ -283,7 +287,7 @@ export class Sidebar {
     const th = theme();
     shared("2code.locale"); shared("2code.projects");
     const projects = this.projects();
-    const narrow = this.width < RAIL;
+    const narrow = this.width < SIDEBAR_RAIL_WIDTH;
     const rows = narrow ? projects.map((p) => ({ id: p.key, p })) : this.navRows(projects, panes());
     const activeTab = rows.find((row) => row.space?.active && row.tab.active);
     if (this.handle.is_focused() && !rows.some((row) => row.id === this.cursor)) {
@@ -300,7 +304,7 @@ export class Sidebar {
       })
       .child(h_flex().h(30).px(narrow ? 0 : 16).items_center().when(narrow, (el) => el.justify_center())
         .when(!narrow, (el) => el.justify_between().child(div().text_size(12).text_color(th.dim).child(t("projects"))))
-        .child(div().id("project-new").size(22).flex().items_center().justify_center().rounded(5).text_color(th.dim)
+        .child(div().id("project-new").accessibility_label(t("addProject")).tooltip(t("addProject")).size(22).flex().items_center().justify_center().rounded(5).text_color(th.dim)
           .hover((s) => s.bg(th.hover).text_color(th.foreground)).on_click(() => this.addProject())
           .child(icon("plus", 14))))
       .child(narrow ? this.rail(projects, th) : v_flex().id("project-list").flex_1().min_h(0).px(8).gap(1).overflow_y_scrollbar()

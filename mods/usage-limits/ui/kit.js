@@ -1,4 +1,5 @@
 import { div, image, svg } from "gpui-kit";
+import { Button } from "gpui-base";
 import { PROVIDERS } from "../providers/index.js";
 import { MOD } from "../lib/mod.js";
 
@@ -14,7 +15,7 @@ export const modIcon = (name) => `mods/${MOD}/icons/${name}.svg`;
 const ONE_COLOR_GLYPHS = new Set(PROVIDERS.filter((p) => p.oneColorGlyph).map((p) => p.id));
 
 export function providerIcon(id, path, color) {
-  return ONE_COLOR_GLYPHS.has(id) ? svg(path).size(ICON_SIZE).text_color(color) : image(path).size(ICON_SIZE);
+  return id === "router" || ONE_COLOR_GLYPHS.has(id) ? svg(path).size(ICON_SIZE).text_color(color) : image(path).size(ICON_SIZE);
 }
 
 export function levelColor(level, t) {
@@ -44,7 +45,8 @@ export const divider = (t) => div().w(1).h(14).bg(t.border).flex_none();
 export const rule = (t) => div().h(1).bg(t.border).flex_none();
 
 export function iconButton({ id, icon, label, enabled, onClick }, t) {
-  return div().id(id).size(24).rounded(5).flex().items_center().justify_center().tooltip(label)
+  return Button.new(id).disabled(!enabled).tab_stop(enabled).size(24).rounded(5).flex().items_center().justify_center()
+    .accessibility_label(label).tooltip(label).focus((s) => s.bg(t.selected))
     .when(enabled, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => onClick(cx)))
     .child(svg(modIcon(icon)).size(14).text_color(enabled ? t.muted : t.dim));
 }

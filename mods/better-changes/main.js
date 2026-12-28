@@ -63,6 +63,8 @@ class BetterChanges extends View {
     if (this.mode === "sidebar") setShared("better-changes.diff-layout", this.diffLayout);
     this.menuOpen = false;
     this.menuFocus = cx.focus_handle();
+    this.menuTriggerFocus = cx.focus_handle();
+    this.menuCursor = { at: 0 };
     this.closed = new Set();
     this.collapsed = new Set(savedCollapsed());
     this.files = [];
@@ -137,6 +139,8 @@ class BetterChanges extends View {
     this.commitMode = "commit";
     this.commitMenuOpen = false;
     this.commitMenuFocus = cx.focus_handle();
+    this.commitMenuTriggerFocus = cx.focus_handle();
+    this.commitMenuCursor = { at: 0 };
     this.amendToken = 0;
     this.amendLoading = false;
     this.amendHead = null;

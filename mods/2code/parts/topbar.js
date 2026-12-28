@@ -8,7 +8,7 @@ import { savedProjects, projectName } from "../lib/projects.js";
 import { t } from "../lib/i18n.js";
 import { git, repoOf, here } from "../lib/git.js";
 import { reveal } from "../lib/os.js";
-import { icon, stop, find, alpha } from "../lib/ui.js";
+import { icon, stop, find, alpha, SIDEBAR_RAIL_WIDTH } from "../lib/ui.js";
 import { DIFF_GIT, DIFF_READ } from "../lib/changes.js";
 import { openDiffDialog } from "./diff.js";
 
@@ -85,7 +85,7 @@ export class Topbar {
   panelButton(id, glyph, label, th) {
     const panel = find(layout(), "panel");
     const active = panel && !panel.hidden && panel.active === id;
-    return h_flex().id(`mode-${id}`).tooltip(label).h(26).px(8).gap(5).items_center().rounded(6).cursor_pointer()
+    return h_flex().id(`mode-${id}`).accessibility_label(label).tooltip(label).h(26).px(8).gap(5).items_center().rounded(6).cursor_pointer()
       .bg(active ? th.background : th.raised).text_color(active ? th.foreground : th.dim)
       .when(active, (el) => el.shadow_sm())
       .hover((s) => s.text_color(th.foreground)).on_mouse_down("left", stop)
@@ -128,12 +128,12 @@ export class Topbar {
     // tab bar does). Lights are in window px; the layout's sizes scale with zoom.
     const w = window(), root = layout();
     const sidebarPx = sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0;
-    const narrow = !sidebar?.hidden && sidebarPx < 160;
+    const narrow = !sidebar?.hidden && sidebarPx < SIDEBAR_RAIL_WIDTH;
     const lightsPad = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen && root?.traffic_lights
       ? Math.max(12, (root.traffic_lights[0] + 64) / (settings().zoom ?? 1) - sidebarPx)
       : 12;
     const ghost = (id, glyph, tip, click) => div().id(id).size(28).flex().items_center().justify_center().rounded(6)
-      .bg(th.raised).text_color(th.muted).hover((s) => s.text_color(th.foreground)).on_mouse_down("left", stop).tooltip(tip)
+      .bg(th.raised).text_color(th.muted).hover((s) => s.bg(th.hover).text_color(th.foreground)).on_mouse_down("left", stop).accessibility_label(tip).tooltip(tip)
       .on_click(click).child(icon(glyph, 15));
     return h_flex().size_full().px(12).pl(lightsPad).gap(8).items_center().bg(th.chrome).border_b(1).border_color(th.border).text_size(13)
       // Hidden or folded to a rail: the way back is here.
@@ -154,7 +154,7 @@ export class Topbar {
         .child(this.panelButton("files", "folder", t("files"), th))
         .child(h_flex().id("mode-changes").h(26).px(8).gap(5).items_center().rounded(6).cursor_pointer()
           .text_color(th.muted).hover((s) => s.bg(th.hover)).on_mouse_down("left", stop)
-          .tooltip(t("changes")).on_click(() => openDiffDialog())
+          .accessibility_label(t("changes")).tooltip(t("changes")).on_click(() => openDiffDialog())
           .child(icon("git-branch", 14))
           .child(div().text_size(11.5).text_color(th.ansi2).child(`+${stats.add}`))
           .child(div().text_size(11.5).text_color(th.ansi1).child(`-${stats.del}`))))

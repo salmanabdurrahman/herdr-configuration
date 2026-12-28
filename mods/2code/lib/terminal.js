@@ -1,4 +1,4 @@
-import { spaces, panes, run, hc } from "herdr";
+import { appHome, exec, hc, notify, run, spaces } from "herdr";
 
 // Opens a terminal tab in a space and types `commands` into its shell, one per
 // line, like 2code's startup commands (so shell functions and aliases work and
@@ -6,25 +6,28 @@ import { spaces, panes, run, hc } from "herdr";
 // new tab's terminal is found and fed with `hc send`.
 const pendingBySpace = new Map();
 
-export async function openTerminal(cx, { space, name, folder, commands = [] }) {
+export async function openTerminal(_cx, { space, name, folder, commands = [] }) {
   const targetSpace = space ?? spaces().find((s) => s.active)?.id;
-  const key = targetSpace ?? "__active__";
-  const prev = pendingBySpace.get(key) ?? Promise.resolve();
+  const args = { ...(targetSpace ? { space: targetSpace } : {}), ...(name ? { name } : {}), ...(folder ? { folder } : {}) };
+  if (!commands.length) return run("tab.new", args);
+  if (!targetSpace) return null;
+  const prev = pendingBySpace.get(targetSpace) ?? Promise.resolve();
   const next = prev.catch(() => {}).then(async () => {
-    const before = new Set((spaces().find((s) => s.id === targetSpace)?.tabs ?? []).map((t) => t.id));
-    run("tab.new", { ...(space ? { space } : {}), ...(name ? { name } : {}), ...(folder ? { folder } : {}) });
-    if (!commands.length) return null;
-    for (let i = 0; i < 60; i++) {
-      const tab = spaces().find((s) => s.id === targetSpace)?.tabs.find((t) => !before.has(t.id));
-      const terminal = tab && panes().find((p) => p.tab === tab.id && p.terminal)?.terminal;
-      if (terminal) {
-        for (const line of commands) await hc(["send", terminal, line]);
-        return terminal;
-      }
-      await cx.sleep(100);
+    try {
+      // Only the command acknowledgement identifies the shell we created.
+      const result = await exec("herdr-app", ["do", "tab.new", JSON.stringify(args)], { cwd: appHome(), timeout: 5000 });
+      if (result.code !== 0) throw new Error("Could not create terminal tab");
+      const { space: owner, tab, terminal } = JSON.parse(result.stdout);
+      if (owner !== targetSpace || typeof tab !== "string" || !tab || typeof terminal !== "string" || !terminal)
+        throw new Error("Missing terminal tab identity");
+      for (const line of commands) await hc(["send", terminal, line]);
+      return terminal;
+    } catch {
+      notify({ title: "Could not run terminal startup commands", level: "error" });
+      return null;
     }
-    return null;
   });
-  pendingBySpace.set(key, next);
-  return next;
+  pendingBySpace.set(targetSpace, next);
+  try { return await next; }
+  finally { if (pendingBySpace.get(targetSpace) === next) pendingBySpace.delete(targetSpace); }
 }

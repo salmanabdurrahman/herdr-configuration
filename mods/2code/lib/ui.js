@@ -2,6 +2,7 @@ import { div, svg, image } from "gpui-kit";
 import { t } from "./i18n.js";
 
 export const ICON = "mods/2code/icons";
+export const SIDEBAR_RAIL_WIDTH = 160;
 export const icon = (name, size = 14) => svg(`${ICON}/${name}.svg`).size(size).flex_none();
 export const stop = (_e, cx) => cx.stop_propagation();
 
@@ -22,9 +23,9 @@ export function terminalTabIcon(pane, color, size = 14) {
     : image(program.icon).size(size).flex_none();
 }
 
-// 2code's agent dots: running pulses, waiting is yellow, finished is green.
+// Keep the working pulse visible over selected and raised surfaces.
 export function dot(status, t) {
-  if (status === "working") return div().size(7).flex_none().rounded(4).bg(t.working).loop("opacity", { from: 0.35, to: 1, period: 1200 });
+  if (status === "working") return div().size(7).flex_none().rounded(4).bg(t.working).loop("opacity", { from: 0.85, to: 1, period: 1200 });
   if (status === "blocked") return div().size(7).flex_none().rounded(4).bg(t.blocked);
   if (status === "done") return div().size(7).flex_none().rounded(4).bg(t.done);
   return null;
