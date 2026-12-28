@@ -19,13 +19,13 @@ export async function rename(from, to, on) {
   ok(await sh('[ ! -e "$2" ] || { echo "already exists" >&2; exit 1; }; mkdir -p "$(dirname "$2")" && mv "$1" "$2"', [from, to], on));
 }
 
-// To the trash where there is one (macOS `trash`, `gio trash`), else deleted.
+// Move to Trash only. Permanent removal requires the separate dialog action.
 export async function remove(path, on) {
   if (!on && window()?.platform === "windows") {
     ok(await psRun("Add-Type -AssemblyName Microsoft.VisualBasic; if (Test-Path -LiteralPath $p -PathType Container) { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($p,'OnlyErrorDialogs','SendToRecycleBin') } else { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($p,'OnlyErrorDialogs','SendToRecycleBin') }", path));
     return;
   }
-  ok(await sh('if [ -x /usr/bin/trash ]; then /usr/bin/trash "$1"; elif command -v gio >/dev/null 2>&1; then gio trash "$1"; else rm -rf -- "$1"; fi', [path], on));
+  ok(await sh('if [ -x /usr/bin/trash ]; then /usr/bin/trash "$1"; elif command -v gio >/dev/null 2>&1; then gio trash "$1"; else echo "Trash is not available on this machine." >&2; exit 1; fi', [path], on));
 }
 
 // Deletes for good: offered only after the trash refused.

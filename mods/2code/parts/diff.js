@@ -140,9 +140,9 @@ export class Diff {
   doCommit(cx) {
     const summary = this.summary.value().trim(), picked = this.files.filter((f) => !this.excluded.has(f.path));
     if (!summary || !picked.length) return;
-    const body = this.body.value().trim(), all = picked.length === this.files.length;
+    const body = this.body.value().trim();
     this.act(cx, async () => {
-      await commit(this.root, this.on, picked.flatMap((f) => (f.from ? [f.from, f.path] : [f.path])), all, summary, body);
+      await commit(this.root, this.on, picked.flatMap((f) => (f.from ? [f.from, f.path] : [f.path])), summary, body);
       this.summary.set_value(""); this.body.set_value(""); this.excluded = new Set(); this.showFile(null);
     }, "commitFailed");
   }

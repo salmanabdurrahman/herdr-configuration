@@ -429,7 +429,11 @@ export default class AgyAccounts extends View {
         const liveAccountName = this.liveAccount ?? (await resolveLiveAccount());
         this.liveAccount = liveAccountName;
         const live = await readItem(LIVE_SERVICE, liveAccountName);
-        const previous = live.ok ? live.value : null;
+        if (!live.ok || (!live.missing && !isPlainCredentialValue(live.value))) {
+          this.message = { tone: "blocked", text: "Could not safely read the current login from the keychain. Switch cancelled." };
+          return;
+        }
+        const previous = live.value;
         const liveIdentity = previous ? credentialIdentity(previous) : null;
         const liveStamp = previous ? credentialStamp(previous) : null;
         const liveSlug = liveIdentity?.email ? accountSlug(liveIdentity.email) : null;
@@ -469,12 +473,14 @@ export default class AgyAccounts extends View {
         }
         const check = await readItem(LIVE_SERVICE, liveAccountName);
         if (!check.ok || !same(check.value, target.value)) {
-          const restored = previous ? await writeItem(LIVE_SERVICE, previous, liveAccountName) : null;
+          const restored = live.missing
+            ? await deleteItem(LIVE_SERVICE, liveAccountName)
+            : await writeItem(LIVE_SERVICE, previous, liveAccountName);
           this.message = {
             tone: "blocked",
-            text: restored?.ok
-              ? "The login did not switch; the previous account was put back."
-              : "The login did not switch, and the previous account could not be put back. Sign in with agy again.",
+            text: restored.ok
+              ? (live.missing ? "The login did not switch; you are still signed out." : "The login did not switch; the previous account was put back.")
+              : "The login did not switch, and the previous login state could not be restored. Sign in with agy again.",
           };
           return;
         }

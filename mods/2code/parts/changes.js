@@ -189,11 +189,11 @@ export class Changes {
 
   // Runs a git change, then refreshes; failures show under the list.
   act(cx, work) {
-    if (this.busy || !this.root) return;
+    if (this.busy || this.loading || !this.root || this.context !== key()) return;
     const context = this.context;
     this.busy = true; this.note = null;
     cx.spawn(async (cx) => {
-      try { await work(); }
+      try { if (key() === context) await work(); }
       catch (e) { if (key() === context) this.note = String(e?.message ?? e); }
       finally { this.busy = false; this.refresh(cx); cx.notify(); }
     });
@@ -203,9 +203,9 @@ export class Changes {
   commit(cx) {
     const summary = this.summaryState.value().trim(), picked = this.included();
     if (!summary || !picked.length || this.loading || this.context !== key()) return;
-    const body = this.bodyState.value().trim(), all = picked.length === this.files.length, root = this.root, on = this.on;
+    const body = this.bodyState.value().trim(), root = this.root, on = this.on;
     this.act(cx, async () => {
-      try { await commit(root, on, picked.flatMap((f) => (f.from ? [f.from, f.path] : [f.path])), all, summary, body); }
+      try { await commit(root, on, picked.flatMap((f) => (f.from ? [f.from, f.path] : [f.path])), summary, body); }
       catch (e) { throw new Error(t("commitFailed", { error: String(e?.message ?? e) })); }
       this.summary = ""; this.summaryState.set_value(""); this.bodyState.set_value(""); this.excluded = new Set();
     });
@@ -213,6 +213,7 @@ export class Changes {
 
   // Discarding asks once: the first click arms the button, the second discards.
   discard(f, cx) {
+    if (this.busy || this.loading || this.context !== key() || !this.files.includes(f)) return;
     if (this.confirm !== f.path) { this.confirm = f.path; cx.notify(); return; }
     this.confirm = null;
     const root = this.root, on = this.on, hasHead = this.hasHead;

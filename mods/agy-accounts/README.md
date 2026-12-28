@@ -61,11 +61,13 @@ and is ignored until the account is used again.
 
 ## Accounts, one login at a time
 
-`agy` holds a single login. Switching copies a saved credential over the live item and
-verifies it by reading it back; if the write or the read-back fails, the previous login
-is put back. Running `agy` sessions keep the token they started with, so restart them
-from the panel after switching — the save step first backs up the outgoing account's
-refreshed token, otherwise switching would lose it.
+`agy` holds a single login. Before replacing it, the mod must be able to read the
+live item or confirm that it is missing. A read error cancels the switch without
+writing. If a successful write cannot be verified by reading it back, the mod
+tries to restore the previous login, or removes the new item if there was no
+previous login. Running `agy` sessions keep the token they started with, so
+restart them from the panel after switching. If the outgoing account already
+has a saved copy, the mod updates that copy when its token has changed.
 
 Signed out, the panel says so and `Add account` puts you in front of an `agy` screen
 (it focuses the running one, else opens a tab) so `/login` can run; `Save current

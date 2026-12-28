@@ -113,8 +113,19 @@ export class EditorPart {
     const text = this.state.value();
     this.saving = true; cx.notify();
     cx.spawn(async (cx) => {
-      try { await writeTextFile(this.path, text, this.saved); this.markSaved(text); then?.(); }
-      catch { this.banner = { kind: "conflict" }; }
+      try {
+        await writeTextFile(this.path, text, this.saved);
+        if (!this.state) return;
+        if (this.state.value() === text) {
+          this.markSaved(text);
+          then?.();
+        } else {
+          this.saved = text;
+          this.banner = null;
+          this.changed(cx);
+          this.keepRecovery();
+        }
+      } catch { this.banner = { kind: "conflict" }; }
       finally { this.saving = false; cx.notify(); }
     });
   }

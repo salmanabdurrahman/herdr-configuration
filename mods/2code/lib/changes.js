@@ -110,23 +110,38 @@ export function splitRows(rows) {
   return out;
 }
 
-// Commits the given files only (all of them: plain add -A + commit).
-export async function commit(root, on, paths, all, summary, body) {
-  const message = ["-m", summary, ...(body ? ["-m", body] : [])];
-  const steps = all ? [["add", "-A"], ["commit", ...message]] : [["add", "-A", "--", ...paths], ["commit", ...message, "--", ...paths]];
-  for (const args of steps) {
-    const r = await exec("git", args, { cwd: root, on });
-    if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim());
+// Commits only the selected files, even when the displayed list is truncated.
+export async function commit(root, on, paths, summary, body) {
+  if (!paths.length) return;
+  // A merge or sequencer operation can require committing the whole index.
+  // Leave that to Git rather than silently broadening the selected paths.
+  for (const ref of ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"]) {
+    const state = await exec("git", ["rev-parse", "--verify", "--quiet", ref], { cwd: root, on });
+    if (state.code === 0) throw new Error("Finish the merge, cherry-pick, or revert in the terminal before committing selected files.");
+    if (state.code !== 1) throw new Error((state.stderr || state.stdout).trim());
   }
+  const run = async (args, selected) => {
+    const r = await exec("git", ["--literal-pathspecs", ...args, "--", ...selected], { cwd: root, on });
+    if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim());
+    return r.stdout;
+  };
+  const selected = [...new Set(paths)];
+  // A staged deletion or rename source is no longer in the index. Include it
+  // in the commit, but don't give it to git add unless it still has a file.
+  const listed = await run(["ls-files", "--cached", "--others", "--exclude-standard", "-z"], selected);
+  const present = new Set(listed.split("\0"));
+  const stage = selected.filter((path) => present.has(path));
+  if (stage.length) await run(["add", "-A"], stage);
+  await run(["commit", "-m", summary, ...(body ? ["-m", body] : [])], selected);
 }
 
 // Throws away a file's changes: back to HEAD, or deleted if git never had it.
 export async function discard(root, on, file, hasHead) {
-  const r = file.fresh
-    ? await exec("git", ["clean", "-f", "--", file.path], { cwd: root, on })
-    : hasHead
-      ? await exec("git", ["restore", "--source=HEAD", "--staged", "--worktree", "--", ...(file.from ? [file.from, file.path] : [file.path])], { cwd: root, on })
-      : await exec("git", ["rm", "--cached", "-f", "-q", "--", file.path], { cwd: root, on });
+  const args = file.fresh ? ["clean", "-f"]
+    : hasHead ? ["restore", "--source=HEAD", "--staged", "--worktree"]
+    : ["rm", "--cached", "-f", "-q"];
+  const paths = hasHead && !file.fresh && file.from ? [file.from, file.path] : [file.path];
+  const r = await exec("git", ["--literal-pathspecs", ...args, "--", ...paths], { cwd: root, on });
   if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim());
 }
 

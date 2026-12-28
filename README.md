@@ -14,6 +14,12 @@ This repository tracks the personal files in the live Herdr App home (`~/.config
 | Persisted app state | Exclude `layouts/.state/`, `view.json`, `shared.json`, `data/`, `seen.json`, `installed.json`, and window state. These store remembered appearance overrides, session selections, mod state, or app bookkeeping. Some preferences live only there and are not restored by this repository. |
 | Transient or machine-local files | Exclude sockets, error files, caches, temporary credential files, update metadata, editor recovery, and tooling state. Do not add credentials or account data. Keep machine-specific notes outside the allowlist by default. |
 
+## 2code file operations
+
+- Commit in Changes and Diff includes only the checked files. Changes staged elsewhere are not included unless selected. Finish an in-progress merge, cherry-pick, or revert in the terminal; the panel won't stage files or commit the whole index for you.
+- File deletion sends items to Trash or Recycle Bin. If that fails, permanent deletion is offered as a separate action.
+- Save & Close leaves the editor open if new edits arrive while the save is running. Save again to close with those edits.
+
 ## Maintenance
 
 - `.gitignore` is deny-by-default. When adding a personal mod, layout, theme, optional `programs.json`, or asset, review it and add only the required paths. Use `rtk git check-ignore -v -- <path>` to diagnose an omitted file.
