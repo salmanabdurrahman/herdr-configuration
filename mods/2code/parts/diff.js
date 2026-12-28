@@ -20,7 +20,8 @@ function badge(status, th) {
 }
 
 export function openDiffDialog(tab = "changes") {
-  openOverlay({ mod: "2code", kind: "dialog", width: 0.92, height: 0.88, props: { part: "diff", tab } });
+  const { cwd, on } = here();
+  openOverlay({ mod: "2code", kind: "dialog", width: 0.92, height: 0.88, props: { part: "diff", tab, cwd, on } });
 }
 
 export function reviewList(root) {
@@ -35,7 +36,7 @@ export function setReviewList(root, list) {
 
 export class Diff {
   init(p, cx) {
-    const { cwd, on } = here();
+    const { cwd, on } = p;
     this.on = on;
     this.tab = p.tab === "history" ? "history" : "changes";
     this.view = localStorage.getItem("view") === "split" ? "split" : "unified";
@@ -90,7 +91,8 @@ export class Diff {
 
   showFile(f) {
     this.diffToken = (this.diffToken ?? 0) + 1;
-    this.file = f; this.rows = []; this.split = []; this.note = null; this.images = null; this.sel = null;
+    this.file = f; this.rows = []; this.split = []; this.note = null; this.images = null;
+    this.clearSelection();
   }
 
   async openFile(f, cx) {
@@ -105,7 +107,7 @@ export class Diff {
         const imgs = this.commit
           ? await imageVersions(this.root, cacheDir, cacheRel, f, `${this.commit.hash}^`, this.commit.hash)
           : await imageVersions(this.root, cacheDir, cacheRel, f, "HEAD");
-        for (const k of ["before", "after"]) if (imgs[k]) imgs[k] = { rel: imgs[k], ...fit(await imageSize(imgs[k]), 360, 220) };
+        for (const k of ["before", "after"]) if (imgs[k]) imgs[k] = { rel: imgs[k], ...(await imageSize(imgs[k]) ?? { w: 360, h: 220 }) };
         if (!current()) return;
         this.images = imgs;
       }
@@ -138,14 +140,21 @@ export class Diff {
   }
 
   setView(view) {
-    this.view = view; localStorage.setItem("view", view); this.sel = null;
+    if (view === this.view) return;
+    this.view = view; localStorage.setItem("view", view);
+    this.clearSelection();
+    this.handle.focus();
+  }
+
+  clearSelection() {
+    this.sel = null;
+    this.comment.set_value("");
   }
 
   // Line selection: click a line, shift-click to extend.
   selectKey(key, cx) {
     const [kind, n] = key.split(":"), i = Number(n);
-    const row = kind === "u" ? this.rows[i] : (this.split[i]?.right ?? this.split[i]?.left);
-    if (row) this.select(row, cx);
+    if (this.view === "unified" && kind === "u") this.select(this.rows[i], cx);
   }
 
   select(row, cx) {
@@ -153,13 +162,19 @@ export class Diff {
     // Click a line, then another to make it a range (or shift-click); a third
     // click starts over.
     const single = this.sel && this.sel.a === this.sel.b;
-    this.sel = this.sel && (this.shift || (single && row.idx !== this.sel.a)) ? { a: this.sel.a, b: row.idx } : { a: row.idx, b: row.idx };
+    const extend = this.sel && (this.shift || (single && row.idx !== this.sel.a));
+    if (extend) {
+      this.sel = { a: this.sel.a, b: row.idx };
+    } else {
+      if (this.sel && (!single || row.idx !== this.sel.a)) this.clearSelection();
+      this.sel = { a: row.idx, b: row.idx };
+    }
     cx.notify();
-    cx.spawn(async () => { this.comment.focus(); });
+    cx.spawn(async () => { if (this.view === "unified" && this.sel) this.comment.focus(); });
   }
 
   selected() {
-    if (!this.sel) return [];
+    if (this.view !== "unified" || !this.sel) return [];
     const lo = Math.min(this.sel.a, this.sel.b), hi = Math.max(this.sel.a, this.sel.b);
     return this.rows.slice(lo, hi + 1).filter((r) => r.kind !== "@" && r.kind !== "");
   }
@@ -176,7 +191,7 @@ export class Diff {
     if (!text || !rows.length || !this.file) return;
     const list = reviewList(this.root);
     setReviewList(this.root, [...list, { file: this.file.path, range: this.rangeLabel(rows), code: rows.map((r) => `${r.kind === " " ? " " : r.kind}${r.text}`).join("\n"), body: text }]);
-    this.comment.set_value(""); this.sel = null;
+    this.clearSelection();
     cx.notify();
   }
 
@@ -193,48 +208,59 @@ export class Diff {
       .child(div().flex_1().min_w(0).whitespace_nowrap().child(r.text));
   }
 
-  splitCell(r, side, th, selected) {
+  splitCell(r, side, th) {
     if (!r) return div().flex_1().min_w(0).h_full().bg(alpha(th.raised, "80"));
     const num = side === "left" ? r.old : r.new;
     const mark = side === "left" ? r.kind === "-" : r.kind === "+";
-    return h_flex().flex_1().min_w(0).h_full().gap(8).overflow_hidden().cursor_pointer()
+    return h_flex().flex_1().min_w(0).h_full().gap(8).overflow_hidden()
       .when(mark, (e) => e.bg(alpha(side === "left" ? th.ansi1 : th.ansi2, "18")))
-      .when(selected, (e) => e.bg(th.selection))
       .child(div().w(36).flex_none().text_right().text_color(th.dim).child(num === undefined ? "" : String(num)))
       .child(div().flex_1().min_w(0).whitespace_nowrap().child(r.text));
   }
 
-  diffBody(th) {
+  diffBody(th, width, compact) {
     if (!this.file) return div().p(16).text_color(th.dim).child(this.tab === "history" && !this.commit ? t("pickCommit") : t("selectFile"));
     const lo = this.sel ? Math.min(this.sel.a, this.sel.b) : -1, hi = this.sel ? Math.max(this.sel.a, this.sel.b) : -2;
     const inSel = (r) => r && r.idx >= lo && r.idx <= hi;
     const font = settings().font_family ?? "JetBrains Mono";
-    return v_flex().flex_1().min_h(0)
+    const zoom = settings().zoom;
+    const imageWidth = Math.max(1, Math.min(360, Math.floor(((this.previewSize?.width ?? width * zoom) / zoom - 38) / 2)));
+    const imageHeight = Math.max(1, Math.min(220, Math.floor((this.previewSize?.height ?? 160 * zoom) / zoom - 48)));
+    const preview = (key) => {
+      const img = this.images[key];
+      if (!img) return div().h(60).text_color(th.dim).child("—");
+      const { w, h } = fit(img, imageWidth, imageHeight);
+      return image(img.rel).w(w).h(h).flex_none();
+    };
+    return v_flex().id("diff-preview").flex_1().min_h(0)
+      .on_size_change((size, cx) => { this.previewSize = size; cx.notify(); })
       .when(Boolean(this.images), (el) => el.child(h_flex().p(12).gap(12).items_start().border_b(1).border_color(th.border)
         .children([["before", t("before")], ["after", t("after")]].map(([k, label]) => v_flex().flex_1().min_w(0).gap(6)
           .child(div().text_size(11).text_color(th.dim).child(label))
-          .child(this.images[k] ? image(this.images[k].rel).w(this.images[k].w).h(this.images[k].h).flex_none() : div().h(60).text_color(th.dim).child("—"))))))
+          .child(preview(k))))))
       .when(Boolean(this.note) && !this.images, (el) => el.child(div().p(16).text_color(th.dim).child(this.note)))
       .when(!this.note, (el) => el.child(div().flex_1().min_h(0).relative().font_family(font).text_size(12)
         .child(this.view === "split"
           ? v_virtual_list("diff-split", this.split.length, ROW, (i) => `s:${i}`, (range) => this.split.slice(range.start, range.end).map((x) =>
             x.hunk ? div().w_full().px(10).h(ROW).flex_none().truncate().bg(th.raised).text_color(th.dim).child(x.hunk.text)
-              : h_flex().w_full().h(ROW).flex_none().child(this.splitCell(x.left, "left", th, inSel(x.left))).child(div().w(1).h_full().bg(th.border)).child(this.splitCell(x.right, "right", th, inSel(x.right))))).on_item_click((key, cx) => this.selectKey(key, cx)).absolute().inset_0()
+              : h_flex().w_full().h(ROW).flex_none().child(this.splitCell(x.left, "left", th)).child(div().w(1).h_full().bg(th.border)).child(this.splitCell(x.right, "right", th)))).absolute().inset_0()
           // Nested flex leaves size_full() with no height here; pin to the box instead.
           : div().id("diff-x").absolute().inset_0().overflow_x_scrollbar().child(div().w_full().min_w(Math.max(400, ...this.rows.map((r) => r.text.length * 7.3 + 120))).h_full()
             .child(v_virtual_list("diff-unified", this.rows.length, ROW, (i) => `u:${i}`, (range) => this.rows.slice(range.start, range.end).map((r) => this.lineRow(r, th, inSel(r)))).on_item_click((key, cx) => this.selectKey(key, cx)).size_full())))
         .child(Scrollbar.vertical(this.view === "split" ? "diff-split" : "diff-unified").viewport_from_layout().absolute().inset_0())))
+      .when(this.view === "split" && this.rows.length > 0, (el) => el.child(div().px(12).py(8).border_t(1).border_color(th.border)
+        .text_size(11).text_color(th.muted).child(t("commentInUnified"))))
       .when(this.selected().length > 0, (el) => el.child(h_flex().p(10).gap(8).items_center().border_t(1).border_color(th.border).bg(th.raised)
         .child(icon("message", 14).text_color(th.muted))
-        .child(v_flex().flex_none().max_w(260)
+        .child(v_flex().min_w(0).max_w(compact ? 100 : 260)
           .child(div().truncate().text_size(12).text_color(th.muted).child(`${this.file.path.split("/").pop()}:${this.rangeLabel(this.selected())}`))
           .when(this.sel && this.sel.a === this.sel.b, (e) => e.child(div().text_size(10.5).text_color(th.dim).child(t("extendHint")))))
-        .child(div().flex_1().px(10).rounded(6).border_1().border_color(th.accent).bg(th.background).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .child(div().flex_1().min_w(0).px(10).rounded(6).border_1().border_color(th.accent).bg(th.background).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .child(Input.new(this.comment).h(30).text_size(12.5).text_color(th.foreground)))
         .child(div().id("add-comment").h(30).px(12).flex().items_center().rounded(6).bg(th.solid).text_color(th.solid_foreground).text_size(12).cursor_pointer()
           .on_click((_e, cx) => this.addComment(cx)).child(t("addComment")))
         .child(div().id("clear-sel").size(24).flex().items_center().justify_center().rounded(5).cursor_pointer().text_color(th.dim)
-          .on_click((_e, cx) => { this.sel = null; cx.notify(); }).child(icon("x", 12)))));
+          .on_click((_e, cx) => { this.clearSelection(); cx.notify(); }).child(icon("x", 12)))));
   }
 
   fileRow(f, th, depth = 0) {
@@ -326,37 +352,51 @@ export class Diff {
 
   render() {
     const th = theme();
+    const zoom = settings().zoom;
+    const width = (this.size?.width ?? 960 * zoom) / zoom;
+    const height = (this.size?.height ?? 540 * zoom) / zoom;
+    const compact = width < 620;
+    const listWidth = Math.min(360, Math.round(width * 0.38));
+    const listHeight = Math.min(140, Math.max(66, height * 0.27));
     shared("2code.locale"); shared("2code.review");
     const queued = this.root ? reviewList(this.root).length : 0;
     const seg = (id, label, on, click, glyph) => h_flex().id(id).h(26).px(9).gap(5).items_center().rounded(5).cursor_pointer().text_size(12)
       .bg(on ? th.background : th.raised).text_color(on ? th.foreground : th.dim).when(on, (e) => e.shadow_sm())
-      .on_click(click).when(Boolean(glyph), (e) => e.child(icon(glyph, 13))).child(label);
+      .on_click(click).when(Boolean(glyph) && !(compact && queued > 0), (e) => e.child(icon(glyph, 13))).child(label);
     const f = this.file;
-    return v_flex().id("diff-dialog").size_full().bg(th.popover).text_color(th.foreground).text_size(13)
+    const body = compact ? v_flex() : h_flex();
+    return v_flex().id("diff-dialog").size_full().min_h(0).bg(th.popover).text_color(th.foreground).text_size(13)
       .track_focus(this.handle).on_modifiers_changed((e) => { this.shift = Boolean(e.modifiers?.shift); })
-      .child(h_flex().h(46).flex_none().px(14).gap(10).items_center().border_b(1).border_color(th.border)
-        .child(icon("git-branch", 14).text_color(th.muted)).child(div().font_semibold().child(this.branch ?? ""))
-        .child(h_flex().ml(8).p(3).gap(2).rounded(7).bg(th.raised)
+      .on_size_change((size, cx) => { this.size = size; cx.notify(); })
+      .child(h_flex().min_h(46).flex_none().px(12).py(6).gap(compact ? 5 : 10).flex_wrap().items_center().border_b(1).border_color(th.border)
+        .child(h_flex().min_w(0).max_w(compact ? 90 : 180).gap(5).items_center()
+          .when(compact && queued > 0, (el) => el.w(14).flex_none().tooltip(this.branch ?? ""))
+          .child(icon("git-branch", 14).text_color(th.muted))
+          .when(!compact || queued === 0, (el) => el.child(div().min_w(0).truncate().font_semibold().child(this.branch ?? ""))))
+        .child(h_flex().flex_none().p(3).gap(2).rounded(7).bg(th.raised)
           .child(seg("tab-changes", t("changes"), this.tab === "changes", (_e, cx) => this.setTab("changes", cx), "git-compare"))
           .child(seg("tab-history", t("history"), this.tab === "history", (_e, cx) => this.setTab("history", cx), "clock")))
-        .child(div().flex_1())
-        .when(queued > 0, (el) => el.child(h_flex().id("review").h(28).px(10).gap(6).items_center().rounded(6).border_1().border_color(th.input).cursor_pointer().text_size(12)
+        .when(!compact, (el) => el.child(div().flex_1()))
+        .when(queued > 0, (el) => el.child(h_flex().id("review").h(28).flex_none().px(10).gap(6).items_center().rounded(6).border_1().border_color(th.input).cursor_pointer().text_size(12)
           .hover((s) => s.bg(th.hover))
           .on_click(() => openOverlay({ mod: "2code", kind: "dialog", width: 620, height: 0.7, props: { part: "review", root: this.root } }))
           .child(icon("message", 13)).child(t("reviewCount", { count: queued }))))
-        .child(h_flex().p(3).gap(2).rounded(7).bg(th.raised)
+        .child(h_flex().flex_none().p(3).gap(2).rounded(7).bg(th.raised)
           .child(seg("v-unified", t("unified"), this.view === "unified", (_e, cx) => { this.setView("unified"); cx.notify(); }, "rows"))
           .child(seg("v-split", t("split"), this.view === "split", (_e, cx) => { this.setView("split"); cx.notify(); }, "columns")))
-        .child(div().id("close").size(26).flex().items_center().justify_center().rounded(6).cursor_pointer().text_color(th.dim).hover((s) => s.bg(th.hover))
+        .child(div().id("close").size(26).flex_none().flex().items_center().justify_center().rounded(6).cursor_pointer().text_color(th.dim).hover((s) => s.bg(th.hover))
           .on_click(() => closeOverlay(props().overlay)).child(icon("x", 14))))
-      .child(h_flex().flex_1().min_h(0)
-        .child(v_flex().w(360).flex_none().h_full().border_r(1).border_color(th.border)
+      .child(body.flex_1().min_h(0)
+        .child(v_flex().flex_none().min_h(0).border_color(th.border)
+          .when(compact, (el) => el.w_full().h(listHeight).border_b(1))
+          .when(!compact, (el) => el.w(listWidth).h_full().border_r(1))
           .child(this.tab === "changes" ? this.changesList(th) : this.historyList(th)))
-        .child(v_flex().flex_1().min_w(0).h_full()
+        .child(v_flex().flex_1().min_w(0).min_h(0)
+          .when(compact, (el) => el.w_full()).when(!compact, (el) => el.h_full())
           .when(Boolean(f), (el) => el.child(h_flex().h(36).flex_none().px(12).gap(8).items_center().border_b(1).border_color(th.border)
             .child(badge(f.status, th)).child(div().flex_1().min_w(0).truncate().text_size(12.5).child(f.from ? `${f.from} → ${f.path}` : f.path))
             .child(div().text_size(11).text_color(th.ansi2).child(`+${f.add}`)).child(div().text_size(11).text_color(th.ansi1).child(`-${f.del}`))))
-          .child(this.diffBody(th))))
+          .child(this.diffBody(th, compact ? width : width - listWidth, compact))))
       .when(Boolean(this.error), (el) => el.child(div().px(14).py(8).border_t(1).border_color(th.border).text_size(12).text_color(th.ansi1).child(this.error)));
   }
 }

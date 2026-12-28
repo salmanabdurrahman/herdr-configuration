@@ -27,11 +27,16 @@ export async function repoOf(folder, on) {
 
 // The shown space, the focused folder there and its branch.
 export function here() {
-  const space = spaces().find((s) => s.active), f = focused();
-  const pane = f?.pane ? panes().find((p) => p.pane === f.pane) : null;
-  const cwd = pane?.cwd || f?.cwd || place(space) || null;
-  // A file tab's pane has no branch: take the one its space's terminals report.
+  const space = spaces().find((s) => s.active), f = focused(), all = panes();
+  if (f?.terminal) {
+    // A terminal shown in an overlay or layout block can be on a different machine.
+    const pane = all.find((p) => p.pane === f.pane && p.terminal === f.terminal)
+      ?? all.find((p) => p.terminal === f.terminal);
+    const on = f.terminal.includes("/") ? f.terminal.split("/")[0] : null;
+    return { space, cwd: pane?.cwd || f.cwd || null, on, branch: pane?.branch ?? null };
+  }
+  // An editor has no terminal context. Fall back to the same live pane for both folder and branch.
   const tabs = new Set((space?.tabs ?? []).map((t) => t.id));
-  const branch = pane?.branch ?? panes().find((p) => tabs.has(p.tab) && p.branch)?.branch ?? space?.branch ?? null;
-  return { space, cwd, on: space?.machine ?? null, branch };
+  const pane = all.find((p) => tabs.has(p.tab) && p.terminal && p.cwd);
+  return { space, cwd: pane?.cwd || space?.folder || null, on: space?.machine ?? null, branch: pane?.branch ?? null };
 }

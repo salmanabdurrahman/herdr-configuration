@@ -1,6 +1,6 @@
 // 2code's tab strip: terminals and open files side by side, line style, then
 // a New Terminal button.
-import { div, image } from "gpui-kit";
+import { div, image, svg } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
 import { panes, focused, run, theme, settings, openOverlay, shared, exec, appHome } from "herdr";
 import { fileIcon } from "../lib/fileIcons.js";
@@ -55,6 +55,11 @@ export class Tabs {
 
   newTerminal(cx) {
     const { space, cwd, on } = here();
+    // A composition terminal can be on a different machine from the target space.
+    if (on !== (space?.machine ?? null)) {
+      cx.spawn(async (cx) => { await openTerminal(cx, { space: space?.id }); });
+      return;
+    }
     cx.spawn(async (cx) => {
       const repo = await repoOf(cwd, on);
       const config = await readProjectConfig(repo?.main, on);
@@ -77,6 +82,8 @@ export class Tabs {
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "2code", kind: "popup", width: 200, props: { part: "menu", kind: "tab", target: { id: c.id, space: here().space?.id } } }); })
       .child(glyph)
       .child(div().min_w(0).truncate().child(name))
+      .when(Boolean(c.zoomed), (el) => el.child(div().id(`tab-zoom-${c.id}`).flex_none().tooltip(t("paneZoomed")).accessibility_label(t("paneZoomed"))
+        .child(svg("mods/pane/unzoom.svg").size(12).flex_none().text_color(th.accent))))
       .when(Boolean(dot(c.status, th)), (el) => el.child(dot(c.status, th)))
       .when(unsaved, (el) => el.child(div().size(7).rounded(4).bg(th.foreground).flex_none()))
       .child(div().id(`tab-close-${c.id}`).size(16).flex().items_center().justify_center().rounded(4).text_color(th.dim)

@@ -9,12 +9,11 @@ import { button } from "../lib/ui.js";
 
 const close = () => closeOverlay(props().overlay);
 
-function frame(th, title, body, actions) {
-  return v_flex().size_full().p(18).gap(12).bg(th.popover).text_color(th.foreground).text_size(13)
-    .child(div().text_size(15).font_semibold().child(title))
-    .children(body)
-    .child(div().flex_1())
-    .child(h_flex().gap(8).justify_end().children(actions));
+export function dialogFrame(th, title, body, actions) {
+  return v_flex().size_full().min_h(0).p(18).gap(12).bg(th.popover).text_color(th.foreground).text_size(13)
+    .child(div().flex_none().min_w(0).truncate().tooltip(title).text_size(15).font_semibold().child(title))
+    .child(v_flex().id("dialog-body").flex_1().min_h(0).gap(8).overflow_y_scrollbar().children(body))
+    .child(h_flex().flex_none().gap(8).flex_wrap().justify_end().children(actions));
 }
 
 export class Rename {
@@ -40,7 +39,7 @@ export class Rename {
 
   render() {
     const th = theme();
-    return frame(th, t("rename"), [
+    return dialogFrame(th, t("rename"), [
       div().text_size(12).text_color(th.muted).child(t("projectName")),
       div().px(10).rounded(6).border_1().border_color(th.accent).bg(th.background).child(Input.new(this.input).h(32).text_size(13).text_color(th.foreground)),
       div().text_size(11.5).text_color(th.dim).child(t("namePlaceholder")),
@@ -74,8 +73,8 @@ export class RemoveProject {
 
   render() {
     const th = theme();
-    return frame(th, t("removeProjectTitle", { name: this.p.name }), [
-      div().text_color(th.muted).child(t("removeProjectBody", { name: this.p.name })),
+    return dialogFrame(th, t("removeProjectTitle", { name: this.p.name }), [
+      div().whitespace_normal().text_color(th.muted).child(t("removeProjectBody", { name: this.p.name })),
       div().text_size(12).text_color(th.dim).child(this.spaces === null ? "…" : t("openSpaces", { count: this.spaces.length })),
     ], [button("cancel", th, t("cancel"), close), button("remove", th, t("remove"), () => this.remove(), { primary: true, disabled: this.spaces === null })]);
   }

@@ -8,6 +8,7 @@ import { reveal } from "../lib/os.js";
 import { openFile, requestEditor, baseName } from "../lib/editor.js";
 import { createFile, createFolder, rename, remove, removePermanently, openDefault, parentOf } from "../lib/fileops.js";
 import { icon, button } from "../lib/ui.js";
+import { dialogFrame } from "./dialogs.js";
 
 const refresh = () => setShared("2code.filesRefresh", Date.now());
 
@@ -134,15 +135,14 @@ export class FileDelete {
 
   render() {
     const th = theme(), name = this.p.path.split("/").pop();
-    return v_flex().size_full().p(18).gap(10).bg(th.popover).text_color(th.foreground).text_size(13)
-      .child(div().text_size(15).font_semibold().child(t("deleteFileTitle", { name })))
-      .child(div().text_color(th.muted).child(t(this.p.dir ? "deleteFolderBody" : "deleteFileBody")))
-      .when(Boolean(this.error), (el) => el.child(div().text_size(12).text_color(th.ansi1).child(this.error)))
-      .child(div().flex_1())
-      .child(h_flex().gap(8).justify_end()
-        .child(button("cancel", th, t("cancel"), () => closeOverlay(props().overlay)))
-        .when(Boolean(this.trashFailed), (el) => el.child(button("delete-forever", th, t("deletePermanently"), (_e, cx) => this.go(cx, true), { disabled: this.busy })))
-        .child(button("delete", th, t("delete"), (_e, cx) => this.go(cx), { primary: true, disabled: this.busy })));
+    return dialogFrame(th, t("deleteFileTitle", { name }), [
+      div().whitespace_normal().text_color(th.muted).child(t(this.p.dir ? "deleteFolderBody" : "deleteFileBody")),
+      ...(this.error ? [div().whitespace_normal().text_size(12).text_color(th.ansi1).child(this.error)] : []),
+    ], [
+      button("cancel", th, t("cancel"), () => closeOverlay(props().overlay)),
+      ...(this.trashFailed ? [button("delete-forever", th, t("deletePermanently"), (_e, cx) => this.go(cx, true), { disabled: this.busy })] : []),
+      button("delete", th, t("delete"), (_e, cx) => this.go(cx), { primary: true, disabled: this.busy }),
+    ]);
   }
 }
 
@@ -160,13 +160,12 @@ export class Unsaved {
 
   render() {
     const th = theme();
-    return v_flex().size_full().p(18).gap(10).bg(th.popover).text_color(th.foreground).text_size(13)
-      .child(div().text_size(15).font_semibold().child(t("unsavedTitle", { name: baseName(this.p.path) })))
-      .child(div().text_color(th.muted).child(t("unsavedBody")))
-      .child(div().flex_1())
-      .child(h_flex().gap(8).justify_end()
-        .child(button("cancel", th, t("cancel"), () => closeOverlay(props().overlay)))
-        .child(button("dont-save", th, t("dontSave"), () => this.answer("discard-close")))
-        .child(button("save", th, t("save"), () => this.answer("save-close"), { primary: true })));
+    return dialogFrame(th, t("unsavedTitle", { name: baseName(this.p.path) }), [
+      div().whitespace_normal().text_color(th.muted).child(t("unsavedBody")),
+    ], [
+      button("cancel", th, t("cancel"), () => closeOverlay(props().overlay)),
+      button("dont-save", th, t("dontSave"), () => this.answer("discard-close")),
+      button("save", th, t("save"), () => this.answer("save-close"), { primary: true }),
+    ]);
   }
 }

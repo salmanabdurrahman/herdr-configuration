@@ -4,18 +4,16 @@
 // ../NOTICE); changed to 2code's flat look and behavior, translated text.
 import { div, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, panes, focused, exec, watchFolder, theme, settings, window, shared, openOverlay } from "herdr";
+import { exec, watchFolder, theme, settings, window, shared, openOverlay } from "herdr";
 import { t } from "../lib/i18n.js";
-import { READ } from "../lib/git.js";
+import { here, READ } from "../lib/git.js";
 import { icon } from "../lib/ui.js";
 import { fileIcon } from "../lib/fileIcons.js";
 import { openFile } from "../lib/editor.js";
 
 function location() {
-  const space = spaces().find((s) => s.active), f = focused();
-  const pane = f?.pane ? panes().find((p) => p.pane === f.pane) : null;
-  const on = f?.pane === null ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null) : space?.machine ?? null;
-  return { cwd: pane?.cwd || f?.cwd || space?.folder, on, space: space?.id };
+  const { space, cwd, on } = here();
+  return { cwd, on, space: space?.id };
 }
 const key = () => JSON.stringify(location());
 const PER_FOLDER = 500, TOTAL = 5000;
@@ -91,7 +89,7 @@ export class Files {
   }
 
   refresh(cx, force = false) {
-    const { cwd, on } = location(), next = key();
+    const loc = location(), { cwd, on } = loc, next = JSON.stringify(loc);
     if (next !== this.context?.key) {
       if (this.context) {
         this.saved.set(this.context.key, { folders: this.folders });
@@ -173,7 +171,7 @@ export class Files {
   }
 
   menu(entry, path) {
-    const space = spaces().find((s) => s.active)?.id;
+    const { space } = location();
     openOverlay({ mod: "2code", kind: "popup", width: 240, height: entry.dir ? 300 : 330, props: { part: "fileMenu", path: `${this.root}/${path}`, dir: entry.dir, root: this.root, on: this.on, space } });
   }
 
