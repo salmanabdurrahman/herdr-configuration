@@ -2,9 +2,9 @@
 // "+ New Terminal" with a templates menu beside it.
 import { div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
-import { panes, run, theme, settings, openOverlay, shared } from "herdr";
+import { panes, focused, run, theme, settings, openOverlay, shared, exec, appHome } from "herdr";
 import { fileIcon } from "../lib/fileIcons.js";
-import { editorOf, isDirty, baseName, pruneEditors } from "../lib/editor.js";
+import { editorOf, isDirty, baseName, pruneEditors, closeEditorTab } from "../lib/editor.js";
 import { t } from "../lib/i18n.js";
 import { readProjectConfig } from "../lib/config.js";
 import { repoOf, here } from "../lib/git.js";
@@ -13,9 +13,13 @@ import { icon, dot } from "../lib/ui.js";
 import { openDiffDialog } from "./changes.js";
 
 export class Tabs {
-  static COMMANDS = ["newTerminal", "diff", "find"];
+  static COMMANDS = ["newTerminal", "diff", "find", "closeTab", "closePane"];
 
   command(name, cx) {
+    if (name === "closeTab" || name === "closePane") {
+      this.closeFromKey(name === "closePane", cx);
+      return;
+    }
     if (name === "newTerminal") this.newTerminal(cx);
     if (name === "diff") openDiffDialog();
     if (name === "find") {
@@ -29,13 +33,24 @@ export class Tabs {
     cx.timer.every(5000, () => pruneEditors());
   }
 
-  // An unsaved file asks before its tab closes.
-  close(c) {
-    const file = editorOf(c.id);
-    if (file && isDirty(file.path, file.on)) {
-      run("tab.select", { id: c.id });
-      openOverlay({ mod: "2code", kind: "dialog", width: 440, height: 200, props: { part: "unsaved", path: file.path, on: file.on ?? null } });
-    } else run("tab.close", { id: c.id });
+  closeFromKey(paneOnly, cx) {
+    const target = focused();
+    if (!target?.tab || (paneOnly && !target.pane)) return;
+    cx.spawn(async () => {
+      try {
+        // Native close keys stop at modal overlays; mod commands do not.
+        const result = await exec("herdr-app", ["status"], { cwd: appHome(), timeout: 5000 });
+        if (result.code !== 0) return;
+        const { layout, tab, focused_pane, overlays } = JSON.parse(result.stdout);
+        if (layout !== "2code" || tab !== target.tab || focused_pane !== target.pane || !Array.isArray(overlays) || overlays.length) return;
+        const current = focused();
+        if (current?.tab === target.tab && current.pane === target.pane) {
+          closeEditorTab(target.tab, paneOnly ? target.pane : null);
+        }
+      } catch {
+        // Without a confirmed window target, don't close anything.
+      }
+    });
   }
 
   newTerminal(cx) {
@@ -61,26 +76,26 @@ export class Tabs {
       : program?.icon && !program.shell
         ? (program.tint ? svg(program.icon).size(14).flex_none().text_color(th.muted) : image(program.icon).size(14).flex_none())
         : icon("terminal", 14);
-    const unsaved = Boolean(file && isDirty(file.path, file.on));
+    const unsaved = Boolean(file && isDirty(c.id));
     return h_flex().id(`tab-${c.id}`).h(28).px(10).gap(7).items_center().flex_none().max_w(220).rounded(7).cursor_pointer()
       .border_1().border_color(c.active ? th.border : th.chrome)
       .bg(c.active ? th.raised : th.chrome)
       .text_color(c.active ? th.foreground : th.muted).hover((s) => s.text_color(th.foreground))
       .on_click(() => run("tab.select", { id: c.id }))
-      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: here().space?.id } } }); })
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "2code", kind: "popup", width: 200, props: { part: "menu", kind: "tab", target: { id: c.id, space: here().space?.id } } }); })
       .child(glyph)
       .child(div().min_w(0).truncate().child(name))
       .when(Boolean(dot(c.status, th)), (el) => el.child(dot(c.status, th)))
       .when(unsaved, (el) => el.child(div().size(7).rounded(4).bg(th.foreground).flex_none()))
       .child(div().id(`tab-close-${c.id}`).size(16).flex().items_center().justify_center().rounded(4).text_color(th.dim)
         .hover((s) => s.bg(th.hover).text_color(th.foreground))
-        .on_click((_e, cx) => { cx.stop_propagation(); this.close(c); })
+        .on_click((_e, cx) => { cx.stop_propagation(); closeEditorTab(c.id); })
         .child(icon("x", 11)));
   }
 
   render(cx) {
     const th = theme();
-    shared("2code.locale"); shared("2code.editors"); shared("2code.dirty");
+    shared("2code.locale");
     const tabs = here().space?.tabs ?? [];
     // Keep the shown tab in view when it changes (a new file or terminal).
     const active = tabs.findIndex((c) => c.active), activeId = tabs[active]?.id;

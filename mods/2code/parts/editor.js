@@ -6,11 +6,11 @@
 // view); files on other machines open read-only (writeTextFile is local).
 import { div, image } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, TextView, Scrollbar } from "gpui-base";
-import { theme, settings, shared, focused, panes, props, spaces, readTextFile, writeTextFile, appHome, run, window } from "herdr";
+import { theme, settings, shared, focused, readTextFile, writeTextFile, appHome, run, window } from "herdr";
 import * as fs from "fs/promises";
 import { t } from "../lib/i18n.js";
 import { fileIcon } from "../lib/fileIcons.js";
-import { editorTabs, fileKey, setDirty } from "../lib/editor.js";
+import { editorTab, editorRequest, takeEditorRequest, fileKey, setDirty } from "../lib/editor.js";
 import { isImage, imageSize, fit } from "../lib/changes.js";
 import { button, alpha } from "../lib/ui.js";
 
@@ -22,18 +22,24 @@ export class EditorPart {
   static COMMANDS = ["save"];
 
   command(name, cx) {
-    if (name === "save") this.save(cx);
+    if (name === "save" && this.tab && focused()?.tab === this.tab) this.save(cx);
   }
 
   init(p, cx) {
     this.path = p.path; this.on = p.on ?? null; this.root = p.root ?? null;
-    this.key = fileKey(this.path, this.on); this.id = hash(this.key);
+    this.token = p.token;
+    this.id = this.token ?? hash(fileKey(this.path, this.on));
     this.kind = "loading"; // text | markdown | image | binary | missing | error
     this.mode = localStorage.getItem("mdMode") ?? "split";
     this.readonly = Boolean(this.on);
-    this.state = null; this.saved = null; this.dirty = false; this.banner = null; this.request = null;
-    this.tabId = this.findTab(p?.pane);
-    this.recovery = `${appHome()}/mods/2code/.cache/recovery/${this.id}.txt`; this.recovered = null;
+    this.state = null; this.saved = null; this.dirty = false; this.banner = null;
+    this.tab = null; this.syncPending = false;
+    this.recoveryDir = `${appHome()}/mods/2code/.cache/recovery`;
+    this.recoveryKey = fileKey(this.path, this.on);
+    this.recoveryPrefix = `${hash(this.recoveryKey)}-`;
+    this.recovery = `${this.recoveryDir}/${this.token ? this.recoveryPrefix : ""}${this.id}.txt`;
+    this.recovered = null;
+    this.recoveryTask = Promise.resolve();
     cx.spawn(async (cx) => { await this.load(cx); });
     cx.timer.every(3000, (cx) => { if (window()?.visible !== false) this.poll(cx); });
     cx.timer.every(1500, () => { this.keepRecovery(); });
@@ -54,17 +60,45 @@ export class EditorPart {
       if (text === null) { this.kind = "missing"; return; }
       if (text.includes("\0")) { this.kind = "binary"; return; }
       this.saved = text;
-      // A tab closed while unsaved leaves its flag behind; a fresh load is clean.
-      setDirty(this.path, this.on, false);
       this.makeState(text);
       this.kind = MARKDOWN.test(this.path) ? "markdown" : "text";
       if (!this.readonly) {
-        const rec = await fs.readFile(this.recovery, "utf8").catch(() => null);
-        if (rec !== null && rec !== text) this.banner = { kind: "recover", text: rec };
+        const recovery = await this.readRecovery(text);
+        if (recovery && this.state?.value() === text) this.banner = { kind: "recover", ...recovery };
       }
     } catch (e) {
       this.kind = "error"; this.error = String(e?.message ?? e);
     } finally { cx.notify(); }
+  }
+
+  async readRecovery(saved) {
+    const read = async (path) => {
+      const raw = await fs.readFile(path, "utf8").catch(() => null);
+      if (raw === null) return null;
+      if (!this.token) return raw !== saved ? { path, text: raw } : null;
+      try {
+        const draft = JSON.parse(raw);
+        return draft?.key === this.recoveryKey && typeof draft.text === "string" && draft.text !== saved
+          ? { path, text: draft.text } : null;
+      } catch { return null; }
+    };
+    const own = await read(this.recovery);
+    if (own || !this.token) return own;
+    const previous = await fs.readFile(`${this.recoveryDir}/${this.id}.txt`, "utf8").catch(() => null);
+    if (previous !== null && previous !== saved) return { path: `${this.recoveryDir}/${this.id}.txt`, text: previous };
+    // A reopened tab has a new token. Offer an abandoned draft only when
+    // there is one unambiguous candidate, never a draft owned by a live tab.
+    const names = await fs.readdir(this.recoveryDir).catch(() => []);
+    const drafts = [];
+    for (const name of names) {
+      if (!name.startsWith(this.recoveryPrefix) || !name.endsWith(".txt")) continue;
+      const token = name.slice(this.recoveryPrefix.length, -4);
+      if (token === this.token || editorTab(token)) continue;
+      const draft = await read(`${this.recoveryDir}/${name}`);
+      if (draft && !editorTab(token)) drafts.push(draft);
+      if (drafts.length > 1) return null;
+    }
+    return drafts[0] ?? null;
   }
 
   pruneViewCache(dir, keepName) {
@@ -87,7 +121,7 @@ export class EditorPart {
 
   changed(cx) {
     const dirty = this.state.value() !== this.saved;
-    if (dirty !== this.dirty) { this.dirty = dirty; setDirty(this.path, this.on, dirty); cx.notify(); }
+    if (dirty !== this.dirty) { this.dirty = dirty; setDirty(this.tab, dirty); cx.notify(); }
     else if (this.kind === "markdown" && this.mode !== "edit") cx.notify();
   }
 
@@ -97,14 +131,35 @@ export class EditorPart {
     const text = this.dirty ? this.state.value() : null;
     if (text === this.recovered) return;
     this.recovered = text;
-    if (text === null) fs.unlink(this.recovery).catch(() => {});
-    else fs.mkdir(`${appHome()}/mods/2code/.cache/recovery`, { recursive: true }).then(() => fs.writeFile(this.recovery, text)).catch(() => {});
+    if (text === null) this.queueRecovery(() => fs.unlink(this.recovery));
+    else this.queueRecovery(() => this.writeRecovery(text));
+  }
+
+  queueRecovery(work) {
+    this.recoveryTask = this.recoveryTask.then(work).catch(() => {});
+    return this.recoveryTask;
+  }
+
+  async writeRecovery(text) {
+    const source = this.recoverySource;
+    await fs.mkdir(this.recoveryDir, { recursive: true });
+    await fs.writeFile(this.recovery, this.token ? JSON.stringify({ key: this.recoveryKey, text }) : text);
+    if (source && source !== this.recovery && source === this.recoverySource) {
+      this.recoverySource = null;
+      await fs.unlink(source).catch(() => {});
+    }
   }
 
   markSaved(text) {
     this.saved = text; this.dirty = false; this.banner = null;
-    setDirty(this.path, this.on, false);
-    this.recovered = null; fs.unlink(this.recovery).catch(() => {});
+    setDirty(this.tab, false);
+    this.recovered = null;
+    const source = this.recoverySource;
+    this.recoverySource = null;
+    this.queueRecovery(async () => {
+      await fs.unlink(this.recovery).catch(() => {});
+      if (source && source !== this.recovery) await fs.unlink(source).catch(() => {});
+    });
   }
 
   save(cx, then) {
@@ -154,55 +209,39 @@ export class EditorPart {
     });
   }
 
-  findTab(paneId) {
-    if (paneId) {
-      const own = panes().find((pane) => pane.pane === paneId);
-      if (own?.tab) return own.tab;
-    }
-    const tabs = editorTabs();
-    const active = spaces().find((s) => s.active);
-    if (active) {
-      const hit = active.tabs.find((tab) => {
-        const entry = tabs[tab.id];
-        return entry && entry.path === this.path && (entry.on ?? null) === this.on;
-      });
-      if (hit) return hit.id;
-    }
-    const any = Object.entries(tabs).find(([, entry]) => entry.path === this.path && (entry.on ?? null) === this.on);
-    return any?.[0] ?? null;
-  }
-
-  myTab() {
-    this.tabId ??= this.findTab(props()?.pane);
-    return this.tabId ?? focused()?.tab ?? null;
-  }
-
-  // Close buttons on the tab strip ask the shown editor through shared state;
-  // defer state updates and notify out of render().
+  // Registration and close intent arrive through shared state. Consume the
+  // intent before acting and recheck ownership after an async save.
   handleRequest(cx) {
-    const req = shared("2code.editorRequest");
-    if (!req || req.key !== this.key || req.nonce === this.request) return;
-    this.request = req.nonce;
+    const tab = editorTab(this.token);
+    if (!tab || this.syncPending || (tab === this.tab && (!editorRequest(tab, this.token) || this.saving || !this.state))) return;
+    this.syncPending = true;
     cx.spawn(async (taskCx) => {
-      const close = () => { const id = this.myTab(); if (id) run("tab.close", { id, confirmed: true }); };
-      if (req.action === "save-close") this.save(taskCx, close);
-      else if (req.action === "discard-close") {
-        if (this.state) this.state.set_value(this.saved ?? "");
-        this.markSaved(this.saved ?? "");
-        close();
-      }
+      try {
+        if (editorTab(this.token) !== tab) return;
+        this.tab = tab;
+        setDirty(tab, this.dirty);
+        const req = editorRequest(tab, this.token);
+        if (!req || this.saving || !this.state || !takeEditorRequest(tab, this.token, req)) return;
+        const close = () => {
+          if (editorTab(this.token) !== tab) return;
+          if (req.pane) run("pane.close", { pane: req.pane });
+          else run("tab.close", { id: tab, confirmed: true });
+        };
+        if (req.action === "save-close") this.save(taskCx, close);
+        else if (req.action === "discard-close") {
+          this.state.set_value(this.saved ?? "");
+          this.markSaved(this.saved ?? "");
+          close();
+        }
+      } finally { this.syncPending = false; }
     });
   }
 
   async close() {
-    if (this.dirty && this.state && !this.readonly) {
-      await fs.mkdir(`${appHome()}/mods/2code/.cache/recovery`, { recursive: true }).catch(() => {});
-      await fs.writeFile(this.recovery, this.state.value()).catch(() => {});
-    } else if (!this.dirty) {
-      await fs.unlink(this.recovery).catch(() => {});
-    }
+    const text = this.dirty && this.state && !this.readonly ? this.state.value() : null;
     this.state?.release();
     this.state = null;
+    if (text !== null) await this.queueRecovery(() => this.writeRecovery(text));
   }
 
   bannerRow(th) {
@@ -211,8 +250,11 @@ export class EditorPart {
     const row = (text, actions) => h_flex().px(12).py(8).gap(8).items_center().bg(alpha(th.blocked, "22")).border_b(1).border_color(th.border).text_size(12.5)
       .child(div().flex_1().min_w(0).child(text)).children(actions);
     if (b.kind === "recover") return row(t("recoverBanner"), [
-      button("recover-no", th, t("discard"), (_e, cx) => { this.banner = null; fs.unlink(this.recovery).catch(() => {}); cx.notify(); }),
-      button("recover-yes", th, t("restore"), (_e, cx) => { this.state.set_value(b.text); this.banner = null; cx.notify(); }, { primary: true })]);
+      button("recover-no", th, t("discard"), (_e, cx) => { this.banner = null; fs.unlink(b.path).catch(() => {}); cx.notify(); }),
+      button("recover-yes", th, t("restore"), (_e, cx) => {
+        if (this.dirty) return;
+        this.state.set_value(b.text); this.recoverySource = b.path; this.banner = null; cx.notify();
+      }, { primary: true })]);
     if (b.kind === "changed") return row(t("changedOnDisk"), [
       button("keep-mine", th, t("keepMine"), (_e, cx) => { this.saved = b.disk; this.banner = null; cx.notify(); }),
       button("reload", th, t("reload"), (_e, cx) => this.reload(cx), { primary: true })]);

@@ -18,7 +18,9 @@ This repository tracks the personal files in the live Herdr App home (`~/.config
 
 - Commit in Changes and Diff includes only the checked files. Changes staged elsewhere are not included unless selected. Finish an in-progress merge, cherry-pick, or revert in the terminal; the panel won't stage files or commit the whole index for you.
 - File deletion sends items to Trash or Recycle Bin. If that fails, permanent deletion is offered as a separate action.
-- Save & Close leaves the editor open if new edits arrive while the save is running. Save again to close with those edits.
+- In `2code`, the tab close button, tab context menu, `Cmd+W`, and `Cmd+Shift+W` check for unsaved edits on the specific tab or pane. Close a dialog with `Esc` before using the close shortcuts. Other layouts keep Herdr's native shortcuts.
+- Editor tabs use the tab and pane IDs returned by the local `herdr-app` CLI, which must be on the app's PATH. If the identity cannot be verified, the guarded close does not guess. For an editor left open from an earlier configuration, save any changes, close it through Herdr, and reopen the file to register it.
+- Unsaved markers and recovery copies are separate for each editor tab, even when the same file is open in two spaces. Reopening a file offers a draft from a closed tab only when exactly one matching draft is available; drafts from live tabs or multiple abandoned drafts are not automatically offered. Save & Close leaves the editor open if new edits arrive during the write. Direct Herdr commands outside the `2code` controls do not show its unsaved dialog.
 
 ## Maintenance
 

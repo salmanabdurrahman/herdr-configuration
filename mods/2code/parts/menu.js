@@ -1,10 +1,11 @@
-// Right-click menus for a project row and a profile row (popups at the pointer).
+// Right-click menus for tabs, projects and profiles.
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, theme, run, openOverlay, closeOverlay } from "herdr";
 import { t } from "../lib/i18n.js";
 import { reveal } from "../lib/os.js";
 import { icon } from "../lib/ui.js";
+import { closeEditorTab } from "../lib/editor.js";
 import { openNewProfile, deleteProfile } from "./sidebar.js";
 
 export class Menu {
@@ -14,6 +15,11 @@ export class Menu {
 
   items() {
     const { kind, target: x } = this.p;
+    if (kind === "tab") return [
+      ["square-pen", t("rename"), () => run("tab.rename", { id: x.id })],
+      ["plus", t("newTab"), () => run("tab.new", { space: x.space })],
+      ["x", t("close"), () => closeEditorTab(x.id)],
+    ];
     const local = !x.machine;
     const project = { path: x.path, machine: x.machine, on: x.machine, name: x.name };
     if (kind === "project") return [

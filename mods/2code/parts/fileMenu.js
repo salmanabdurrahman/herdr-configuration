@@ -154,7 +154,7 @@ export class Unsaved {
   }
 
   answer(action) {
-    requestEditor(this.p.path, this.p.on ?? null, action);
+    requestEditor(this.p, action);
     closeOverlay(props().overlay);
   }
 
