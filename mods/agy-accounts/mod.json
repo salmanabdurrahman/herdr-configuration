@@ -1,0 +1,13 @@
+{
+  "place": "none",
+  "title": "Antigravity Accounts",
+  "overlay": { "kind": "dialog", "width": 560, "height": 500 },
+  "palette": [
+    {
+      "title": "Antigravity accounts",
+      "command": "mod.open",
+      "args": { "name": "agy-accounts" },
+      "words": "agy antigravity google account switch quota"
+    }
+  ]
+}

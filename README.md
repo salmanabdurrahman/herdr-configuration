@@ -1,0 +1,23 @@
+# Personal Herdr configuration
+
+This repository tracks the personal files in the live Herdr App home (`~/.config/herdr-app`). It is not a copy of Herdr itself or a backup of live sessions. The configuration was checked with Herdr App 0.1.21 and herdr-core 0.1.23 on macOS; these are reference versions, not installer pins.
+
+## What belongs in Git
+
+| Category | Treatment |
+| --- | --- |
+| Personal preferences and shortcuts | Track `settings.json` and `keys.json`. Herdr can update untouched stock shortcuts on upgrade; review changes to the tracked copy. |
+| Personal layouts, themes, and assets | Track `2code`, its preview and light/dark palettes, and `main-custom`. Keep assets referenced by tracked layouts or mods with their source. |
+| Personal mods | Track source, manifests, schemas, `jsconfig.json`, helpers, assets, and license notices for `2code`, `better-changes`, `agy-accounts`, and `usage-limits`. The mod editor config is scaffolded once and then kept; it is not a regenerated declaration. |
+| Regenerated guides and declarations | Exclude the app-generated root guide, `frame/`, and generated declarations (`gpui-kit.d.ts`, `herdr.d.ts`, and copies inside mods). They match the installed app or mod runtime. |
+| Bundled layouts, mods, icons, and themes | Exclude vendor copies. Herdr restores its own layouts and mods; clone a bundled layout or mod before customizing it. Bundled themes are excluded as vendor defaults, not because every theme file is rewritten on every start. |
+| Persisted app state | Exclude `layouts/.state/`, `view.json`, `shared.json`, `data/`, `seen.json`, `installed.json`, and window state. These store remembered appearance overrides, session selections, mod state, or app bookkeeping. Some preferences live only there and are not restored by this repository. |
+| Transient or machine-local files | Exclude sockets, error files, caches, temporary credential files, update metadata, editor recovery, and tooling state. Do not add credentials or account data. Keep machine-specific notes outside the allowlist by default. |
+
+## Maintenance
+
+- `.gitignore` is deny-by-default. When adding a personal mod, layout, theme, optional `programs.json`, or asset, review it and add only the required paths. Use `rtk git check-ignore -v -- <path>` to diagnose an omitted file.
+- `main-custom` depends on bundled `sheet-side`, `sheet-tabs`, `sheet-pane`, and `files`; `2code` also uses bundled menus and worktree UI. Install Herdr to supply bundled components rather than copying them into this repo.
+- Keep the repository local unless the configuration and images have been reviewed for sharing. The app or mods may still need machine-local state and credentials that are deliberately not versioned.
+
+[Official Herdr guide](https://herdr.dev/guide/) · [Git ignore rules](https://git-scm.com/docs/gitignore)
