@@ -28,6 +28,16 @@ This repository tracks the personal files in the live Herdr App home (`~/.config
 - Better Changes shows **Load more** below the history groups when another page may be available, even if the current page has only local commits or a group is collapsed.
 - Usage Limits hides old AGY readings as soon as it sees a different selected account. The quota helper does not independently identify which account produced a reading, so AGY shows only the latest successful fetch and does not fall back to an older reading when a refresh fails. Other providers keep their existing fallback behavior.
 
+## Smoke testing
+
+Use a disposable Git repo and a separate Herdr window. `HERDR_APP_HOME` selects the app’s config and control socket, but does not isolate the core by itself. Give both the app and `hc` a unique `HC_SESSION`, a scratch `HC_SOCKET`, and scratch XDG config, state, data, and runtime directories. Keep the scratch app home and fixture repo under the test `HOME` so mod file access sees both. Verify the scratch socket and empty core before opening a fixture space. Disable updates and telemetry, and leave account and quota mods unopened or hidden when testing without provider access.
+
+- In `2code`, modify a tracked fixture file and add an untracked one. Confirm Files and Changes show both with the expected markers.
+- Open the fixture file, edit it, and request close. Cancel must leave the tab and disk unchanged. Save and close must write the new contents and close only that editor. Reopen to check that the old close request does not replay.
+- With an unsaved editor open, change the fixture again from outside Herdr before confirming Save and Close. Check that the external edit stays on disk and the editor remains open with its unsaved changes. Close only the disposable tab directly and reopen the file: confirm the recovery banner appears without replacing the disk contents.
+- Check both `herdr-app status` and the scratch app log. A callback error can appear in the log even when the status reports no errors.
+- Exercise `Cmd+W`, `Cmd+Shift+W`, and the tab menu in the scratch window. The app command bus can exercise mod commands without GUI automation, but does not verify keyboard routing or pointer clicks.
+
 ## Maintenance
 
 - `.gitignore` is deny-by-default. When adding a personal mod, layout, theme, optional `programs.json`, or asset, review it and add only the required paths. Use `rtk git check-ignore -v -- <path>` to diagnose an omitted file.

@@ -33,7 +33,7 @@ export class EditorPart {
     this.mode = localStorage.getItem("mdMode") ?? "split";
     this.readonly = Boolean(this.on);
     this.state = null; this.saved = null; this.dirty = false; this.banner = null;
-    this.tab = null; this.syncPending = false;
+    this.tab = null;
     this.recoveryDir = `${appHome()}/mods/2code/.cache/recovery`;
     this.recoveryKey = fileKey(this.path, this.on);
     this.recoveryPrefix = `${hash(this.recoveryKey)}-`;
@@ -43,6 +43,7 @@ export class EditorPart {
     cx.spawn(async (cx) => { await this.load(cx); });
     cx.timer.every(3000, (cx) => { if (window()?.visible !== false) this.poll(cx); });
     cx.timer.every(1500, () => { this.keepRecovery(); });
+    cx.timer.every(100, (cx) => { this.handleRequest(cx); });
   }
 
   async load(cx) {
@@ -209,32 +210,27 @@ export class EditorPart {
     });
   }
 
-  // Registration and close intent arrive through shared state. Consume the
-  // intent before acting and recheck ownership after an async save.
+  // Apply close intents from a timer callback, outside the render phase.
   handleRequest(cx) {
     const tab = editorTab(this.token);
-    if (!tab || this.syncPending || (tab === this.tab && (!editorRequest(tab, this.token) || this.saving || !this.state))) return;
-    this.syncPending = true;
-    cx.spawn(async (taskCx) => {
-      try {
-        if (editorTab(this.token) !== tab) return;
-        this.tab = tab;
-        setDirty(tab, this.dirty);
-        const req = editorRequest(tab, this.token);
-        if (!req || this.saving || !this.state || !takeEditorRequest(tab, this.token, req)) return;
-        const close = () => {
-          if (editorTab(this.token) !== tab) return;
-          if (req.pane) run("pane.close", { pane: req.pane });
-          else run("tab.close", { id: tab, confirmed: true });
-        };
-        if (req.action === "save-close") this.save(taskCx, close);
-        else if (req.action === "discard-close") {
-          this.state.set_value(this.saved ?? "");
-          this.markSaved(this.saved ?? "");
-          close();
-        }
-      } finally { this.syncPending = false; }
-    });
+    if (!tab) return;
+    if (tab !== this.tab) {
+      this.tab = tab;
+      setDirty(tab, this.dirty);
+    }
+    const req = editorRequest(tab, this.token);
+    if (!req || this.saving || !this.state || !takeEditorRequest(tab, this.token, req)) return;
+    const close = () => {
+      if (editorTab(this.token) !== tab) return;
+      if (req.pane) run("pane.close", { pane: req.pane });
+      else run("tab.close", { id: tab, confirmed: true });
+    };
+    if (req.action === "save-close") this.save(cx, close);
+    else if (req.action === "discard-close") {
+      this.state.set_value(this.saved ?? "");
+      this.markSaved(this.saved ?? "");
+      close();
+    }
   }
 
   async close() {
@@ -296,7 +292,6 @@ export class EditorPart {
   render(cx) {
     const th = theme();
     shared("2code.locale");
-    this.handleRequest(cx);
     const rel = this.root && this.path.startsWith(this.root + "/") ? this.path.slice(this.root.length + 1) : this.path;
     const seg = (mode, label) => div().id(`m-${mode}`).h(24).px(9).flex().items_center().rounded(5).cursor_pointer().text_size(12)
       .bg(this.mode === mode ? th.background : th.raised).text_color(this.mode === mode ? th.foreground : th.dim)
