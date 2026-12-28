@@ -6,10 +6,8 @@ import { props, nextCommand } from "herdr";
 import { Sidebar, SidebarHeader } from "./parts/sidebar.js";
 import { Topbar } from "./parts/topbar.js";
 import { Tabs } from "./parts/tabs.js";
-import { Templates } from "./parts/templates.js";
 import { Menu } from "./parts/menu.js";
 import { Rename, RemoveProject } from "./parts/dialogs.js";
-import { DeleteProfile } from "./parts/deleteProfile.js";
 import { ProjectSettings } from "./parts/projectSettings.js";
 import { Diff } from "./parts/diff.js";
 import { Review } from "./parts/review.js";
@@ -26,11 +24,9 @@ const PARTS = {
   sidebar: Sidebar,
   topbar: Topbar,
   tabs: Tabs,
-  templates: Templates,
   menu: Menu,
   rename: Rename,
   removeProject: RemoveProject,
-  deleteProfile: DeleteProfile,
   projectSettings: ProjectSettings,
   diff: Diff,
   review: Review,

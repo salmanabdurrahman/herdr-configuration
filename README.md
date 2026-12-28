@@ -14,6 +14,13 @@ This repository tracks the personal files in the live Herdr App home (`~/.config
 | Persisted app state | Exclude `layouts/.state/`, `view.json`, `shared.json`, `data/`, `seen.json`, `installed.json`, and window state. These store remembered appearance overrides, session selections, mod state, or app bookkeeping. Some preferences live only there and are not restored by this repository. |
 | Transient or machine-local files | Exclude sockets, error files, caches, temporary credential files, update metadata, editor recovery, and tooling state. Do not add credentials or account data. Keep machine-specific notes outside the allowlist by default. |
 
+## 2code project sidebar
+
+- Expand a project to see its open terminal tabs. A split tab appears once, editor-only tabs stay in the top tab strip, and idle terminals remain listed.
+- Select a row to open that exact tab. The sidebar uses the same names, program icons, and status indicators as the tab strip. Branch stays in the topbar and in the row tooltip for context.
+- The `+` beside a project opens a shell tab in that project's active space (or its first open space). If the project has no open space, it opens one at the saved project folder on the same machine. The `+` beside **Projects** still adds a project.
+- The top tab strip has a single **New Terminal** button, with no template dropdown. It still honors the project's optional terminal init script. The `2code` UI does not create or remove worktrees; existing worktrees, branches, and template settings on disk are left intact.
+
 ## 2code file operations
 
 - Commit in Changes and Diff includes only the checked files. Changes staged elsewhere are not included unless selected. Finish an in-progress merge, cherry-pick, or revert in the terminal; the panel won't stage files or commit the whole index for you.
@@ -32,7 +39,8 @@ This repository tracks the personal files in the live Herdr App home (`~/.config
 
 Use a disposable Git repo and a separate Herdr window. `HERDR_APP_HOME` selects the app’s config and control socket, but does not isolate the core by itself. Give both the app and `hc` a unique `HC_SESSION`, a scratch `HC_SOCKET`, and scratch XDG config, state, data, and runtime directories. Keep the scratch app home and fixture repo under the test `HOME` so mod file access sees both. Verify the scratch socket and empty core before opening a fixture space. Disable updates and telemetry, and leave account and quota mods unopened or hidden when testing without provider access.
 
-- In `2code`, modify a tracked fixture file and add an untracked one. Confirm Files and Changes show both with the expected markers.
+- In `2code`, use the `+` beside an open project: expect one new terminal tab in that space and no popup. Try a saved project with no open space: expect one space and one terminal. Using `+` again should reuse that space. Confirm the top tab strip shows **New Terminal** without a template dropdown.
+- Modify a tracked fixture file and add an untracked one. Confirm Files and Changes show both with the expected markers.
 - Open the fixture file, edit it, and request close. Cancel must leave the tab and disk unchanged. Save and close must write the new contents and close only that editor. Reopen to check that the old close request does not replay.
 - With an unsaved editor open, change the fixture again from outside Herdr before confirming Save and Close. Check that the external edit stays on disk and the editor remains open with its unsaved changes. Close only the disposable tab directly and reopen the file: confirm the recovery banner appears without replacing the disk contents.
 - Check both `herdr-app status` and the scratch app log. A callback error can appear in the log even when the status reports no errors.
@@ -41,7 +49,7 @@ Use a disposable Git repo and a separate Herdr window. `HERDR_APP_HOME` selects 
 ## Maintenance
 
 - `.gitignore` is deny-by-default. When adding a personal mod, layout, theme, optional `programs.json`, or asset, review it and add only the required paths. Use `rtk git check-ignore -v -- <path>` to diagnose an omitted file.
-- `main-custom` depends on bundled `sheet-side`, `sheet-tabs`, `sheet-pane`, and `files`; `2code` also uses bundled menus and worktree UI. Install Herdr to supply bundled components rather than copying them into this repo.
+- `main-custom` depends on bundled `sheet-side`, `sheet-tabs`, `sheet-pane`, and `files`; `2code` also uses bundled Herdr commands and dialogs. Install Herdr to supply bundled components rather than copying them into this repo.
 - Keep the repository local unless the configuration and images have been reviewed for sharing. The app or mods may still need machine-local state and credentials that are deliberately not versioned.
 
 [Official Herdr guide](https://herdr.dev/guide/) · [Git ignore rules](https://git-scm.com/docs/gitignore)

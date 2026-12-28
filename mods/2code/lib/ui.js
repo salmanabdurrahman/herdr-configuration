@@ -1,8 +1,26 @@
-import { div, svg } from "gpui-kit";
+import { div, svg, image } from "gpui-kit";
+import { t } from "./i18n.js";
 
 export const ICON = "mods/2code/icons";
 export const icon = (name, size = 14) => svg(`${ICON}/${name}.svg`).size(size).flex_none();
 export const stop = (_e, cx) => cx.stop_propagation();
+
+// The tab strip and project sidebar use the same terminal name and icon.
+export function tabPane(tab, panes) {
+  return panes.find((p) => p.tab === tab.id && p.terminal && p.program?.agent)
+    ?? panes.find((p) => p.tab === tab.id && p.terminal);
+}
+
+export function terminalTabName(tab, pane) {
+  return tab.named ? tab.name : (pane?.title || pane?.program?.name || t("terminal"));
+}
+
+export function terminalTabIcon(pane, color, size = 14) {
+  const program = pane?.program;
+  if (!program?.icon || program.shell) return icon("terminal", size).text_color(color);
+  return program.tint ? svg(program.icon).size(size).flex_none().text_color(color)
+    : image(program.icon).size(size).flex_none();
+}
 
 // 2code's agent dots: running pulses, waiting is yellow, finished is green.
 export function dot(status, t) {

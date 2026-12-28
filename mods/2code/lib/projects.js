@@ -3,7 +3,6 @@
 // it; everything else is derived. Stored in Herdr's shared state, which is
 // persisted and redraws every mod when it changes.
 import { shared, setShared } from "herdr";
-import { git } from "./git.js";
 
 const KEY = "2code.projects";
 
@@ -37,20 +36,4 @@ export function removeProject(path, machine = null) {
 
 export function renameProject(path, machine, name) {
   setShared(KEY, savedProjects().map((p) => (same(p, { path, machine }) ? { path: p.path, machine: p.machine ?? null, ...(name?.trim() ? { name: name.trim() } : {}) } : p)));
-}
-
-// Every checkout of a repo (`git worktree list`): { path, branch, main }, the
-// main checkout first. A folder outside git is its own single checkout.
-export async function checkouts(path, on) {
-  const r = await git(path, ["worktree", "list", "--porcelain"], on);
-  if (!r.ok) return [{ path, branch: null, main: true }];
-  const out = [];
-  for (const block of r.out.split(/\n\n+/)) {
-    const lines = block.split("\n");
-    const at = lines.find((l) => l.startsWith("worktree "))?.slice(9);
-    if (!at || lines.some((l) => l === "bare" || l.startsWith("prunable"))) continue;
-    const branch = lines.find((l) => l.startsWith("branch "))?.slice(7).replace(/^refs\/heads\//, "") ?? null;
-    out.push({ path: at, branch, main: out.length === 0 });
-  }
-  return out.length ? out : [{ path, branch: null, main: true }];
 }

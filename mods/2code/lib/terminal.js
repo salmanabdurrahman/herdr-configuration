@@ -28,9 +28,3 @@ export async function openTerminal(cx, { space, name, folder, commands = [] }) {
   pendingBySpace.set(key, next);
   return next;
 }
-
-// A template's folder: project templates are relative to the checkout's root.
-export function templateFolder(template, scope, top, cwd) {
-  if (scope === "project" && template.cwd) return template.cwd.startsWith("/") ? template.cwd : `${top}/${template.cwd}`.replace(/\/+$/, "");
-  return cwd || top || undefined;
-}
