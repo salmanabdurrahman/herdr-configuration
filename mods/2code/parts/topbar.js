@@ -3,13 +3,13 @@
 // middle, then the pull request, "Open in…" and the project's settings.
 import { div, svg } from "gpui-kit";
 import { Button, h_flex } from "gpui-base";
-import { run, theme, layout, readTextFile, setShared, shared, openOverlay, exec, window, settings } from "herdr";
+import { run, theme, layout, setShared, shared, openOverlay, exec, window, settings } from "herdr";
 import { savedProjects, projectName } from "../lib/projects.js";
 import { t } from "../lib/i18n.js";
-import { git, repoOf, here } from "../lib/git.js";
+import { repoOf, here } from "../lib/git.js";
 import { reveal } from "../lib/os.js";
 import { icon, stop, find, alpha, SIDEBAR_RAIL_WIDTH } from "../lib/ui.js";
-import { DIFF_GIT, DIFF_READ } from "../lib/changes.js";
+import { readChanges } from "../lib/changes.js";
 import { openDiffDialog } from "./diff.js";
 
 const PR_EVERY = 60_000;
@@ -52,17 +52,11 @@ export class Topbar {
         if (!current()) return;
         let add = 0, del = 0;
         if (repo) {
-          const head = await git(repo.top, ["rev-parse", "--verify", "HEAD"], on);
-          const num = await git(repo.top, [...DIFF_GIT, "diff", ...(head.ok ? ["HEAD"] : ["--cached"]), "--numstat", ...DIFF_READ], on);
-          for (const line of num.out.split("\n")) {
-            const [a, d] = line.split("\t");
-            add += Number(a) || 0; del += Number(d) || 0;
-          }
-          const fresh = await git(repo.top, [...DIFF_GIT, "ls-files", "--others", "--exclude-standard"], on);
-          for (const path of fresh.out.split("\n").filter(Boolean).slice(0, 50)) {
-            if (!current()) return;
-            const text = await readTextFile(`${repo.top}/${path}`, { on }).catch(() => null);
-            if (text && !text.includes("\0")) add += text.split("\n").length - Number(text.endsWith("\n"));
+          const changes = await readChanges(repo.top, on, undefined, current);
+          if (!changes || !current()) return;
+          for (const file of changes.files) {
+            add += file.add;
+            del += file.del;
           }
           if (current()) this.pullRequest(repo.top, branch, on, cx);
         }

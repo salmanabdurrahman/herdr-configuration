@@ -14,12 +14,12 @@ const IMAGE = /\.(png|jpe?g|gif|webp|svg|bmp|ico)$/i;
 export const isImage = (path) => IMAGE.test(path);
 
 // The working tree's changes: [{ path, from?, status: A|M|D|R|U, fresh, add, del, binary }].
-export async function readChanges(root, on, limit = 1000) {
+export async function readChanges(root, on, limit = 1000, current = () => true) {
   const run = (args) => exec("git", [...DIFF_GIT, ...args], { cwd: root, on });
   const status = await run(["status", "--porcelain=v1", "-z", "--find-renames", "--untracked-files=all"]);
   if (status.code !== 0) throw new Error(status.stderr);
   const head = await run(["rev-parse", "--verify", "HEAD"]);
-  const stats = {};
+  const stats = Object.create(null);
   const results = head.code === 0
     ? [await run(["diff", "HEAD", "--numstat", "-z", "--find-renames", ...DIFF_READ])]
     : [await run(["diff", "--cached", "--numstat", "-z", ...DIFF_READ]), await run(["diff", "--numstat", "-z", ...DIFF_READ])];
@@ -28,9 +28,10 @@ export async function readChanges(root, on, limit = 1000) {
     // -z numstat: "a\td\tpath\0", or "a\td\t\0old\0new\0" for a rename.
     const parts = result.stdout.split("\0");
     for (let i = 0; i < parts.length; i++) {
-      const [a, d, path] = parts[i].split("\t");
-      if (a === undefined || d === undefined) continue;
-      const name = path || parts[(i += 2)];
+      const first = parts[i].indexOf("\t"), second = parts[i].indexOf("\t", first + 1);
+      if (first < 0 || second < 0) continue;
+      const a = parts[i].slice(0, first), d = parts[i].slice(first + 1, second);
+      const name = parts[i].slice(second + 1) || parts[(i += 2)];
       if (!name) continue;
       const old = stats[name] ?? { add: 0, del: 0 };
       stats[name] = { add: old.add + (Number(a) || 0), del: old.del + (Number(d) || 0), binary: a === "-" };
@@ -39,6 +40,7 @@ export async function readChanges(root, on, limit = 1000) {
   const entries = status.stdout.split("\0");
   const files = [];
   for (let i = 0; i < entries.length && files.length < limit; i++) {
+    if (!current()) return null;
     const entry = entries[i];
     if (!entry) continue;
     const xy = entry.slice(0, 2), path = entry.slice(3), fresh = xy === "??";
@@ -47,7 +49,15 @@ export async function readChanges(root, on, limit = 1000) {
     const conflict = xy.includes("U") || xy === "AA" || xy === "DD";
     const s = conflict ? "U" : renamed ? "R" : xy.includes("D") ? "D" : fresh || xy.includes("A") ? "A" : "M";
     let stat = stats[path] ?? { add: 0, del: 0 };
-    if (fresh && !stat.add && files.length < 200) stat = { ...stat, add: countLines(await readTextFile(`${root}/${path}`, { on }).catch(() => "")) };
+    if (head.code !== 0 && xy[0] === "A" && !conflict) {
+      // Without HEAD, the baseline is empty, not the staged version.
+      stat = { ...stat, add: Math.max(0, stat.add - stat.del), del: 0 };
+    }
+    if (fresh && !stat.add && files.length < 200) {
+      const text = await readTextFile(`${root}/${path}`, { on }).catch(() => null);
+      if (text?.includes("\0")) stat = { ...stat, binary: true };
+      else stat = { ...stat, add: countLines(text) };
+    }
     files.push({ path, ...(from ? { from } : {}), status: s, fresh, ...stat });
   }
   return { files, hasHead: head.code === 0, limited: entries.filter(Boolean).length > limit };
