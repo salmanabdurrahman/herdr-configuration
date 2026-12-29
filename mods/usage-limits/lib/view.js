@@ -22,6 +22,7 @@ export function segmentView(w, now, showResetTime = false, showRemaining = false
   if (passed(w, now)) {
     return { id: w.id, short: w.short, text: NO_READING, brief: NO_READING, level: "ok", fill: 0, tick: null, expired: true };
   }
+  // Severity follows consumption even when the displayed number is quota left.
   const lv = level(w.percent);
   const value = shownPercent(w, showRemaining);
   const timeToReset = Number.isFinite(value) && w.resetsAt != null ? ` · ${timeLeft(w.resetsAt - now)}` : "";

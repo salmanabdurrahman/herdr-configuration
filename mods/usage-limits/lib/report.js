@@ -3,6 +3,7 @@ export function makeWindow({ id, short, long, percent, resetsAt = null, duration
     id,
     short,
     long: long ?? short,
+    // Preserve precision for severity and endpoint labels; round only for display.
     percent: Number(percent),
     resetsAt: resetsAt == null ? null : Math.floor(Number(resetsAt)),
     durationSec,

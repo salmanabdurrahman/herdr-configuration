@@ -281,6 +281,7 @@ export class EditorPart {
     }
     if (this.kind === "image") {
       const zoom = settings().zoom;
+      // Size events use window pixels; fit() takes the same logical sizes as the builders.
       const width = (this.imageViewport?.width ?? 0) / zoom;
       const height = (this.imageViewport?.height ?? 0) / zoom;
       const caption = Boolean(this.image.size && height >= 48);

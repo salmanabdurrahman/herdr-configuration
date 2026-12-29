@@ -23,6 +23,7 @@ const DETACHED_GRACE_S = 120;
 let routerRetryAt = 0;
 let routerResult = null;
 const agyAccount = () => shared(KEY_AGY_ACCOUNTS)?.activeEmail ?? null;
+// A failed attempt still advances the schedule; the timer only checks eligibility.
 const due = (id, observedAt, now) => now - Math.max(attempts.get(id) ?? -Infinity, observedAt ?? -Infinity) >= FETCH_EVERY_S;
 
 function dockPath(node, id) {
@@ -75,6 +76,7 @@ export default class UsageLimits extends View {
     return dockVisible(dockPath(layout(), p?.child));
   }
 
+  // A closed dock still has a trigger. A missing dock falls back to a popup.
   dockCommand(p) {
     return p?.panelCommand && dockPath(layout(), p.child) ? p.panelCommand : undefined;
   }

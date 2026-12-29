@@ -13,6 +13,8 @@ export const DIFF_GIT = [...READ, "-c", "diff.autoRefreshIndex=false"];
 const IMAGE = /\.(png|jpe?g|gif|webp|svg|bmp|ico)$/i;
 export const isImage = (path) => IMAGE.test(path);
 
+// Shared by the topbar and Diff so both views count the same bounded file list.
+// `current` lets a caller stop per-file reads after the workspace context changes.
 // The working tree's changes: [{ path, from?, status: A|M|D|R|U, fresh, add, del, binary }].
 export async function readChanges(root, on, limit = 1000, current = () => true) {
   const run = (args) => exec("git", [...DIFF_GIT, ...args], { cwd: root, on });
@@ -195,6 +197,7 @@ export async function imageSize(rel) {
 }
 
 // Scales a size into a box, keeping its shape; unknown sizes get the box.
+// Fit inside logical-pixel bounds without enlarging a known source image.
 export function fit(size, maxW, maxH) {
   if (!size?.w || !size?.h) return { w: maxW, h: maxH };
   const k = Math.min(1, maxW / size.w, maxH / size.h);
