@@ -280,10 +280,16 @@ export class EditorPart {
       return h_flex().flex_1().min_h(0).child(box(code()).h_full()).child(div().w(1).h_full().bg(th.border)).child(box(preview()).h_full());
     }
     if (this.kind === "image") {
-      const s = fit(this.image.size, 900, 640);
-      return div().flex_1().min_h(0).flex().items_center().justify_center().bg(th.background)
-        .child(v_flex().gap(8).items_center().child(image(this.image.rel).w(s.w).h(s.h))
-          .when(Boolean(this.image.size), (el) => el.child(div().text_size(11).text_color(th.dim).child(`${this.image.size.w} × ${this.image.size.h}`))));
+      const zoom = settings().zoom;
+      const width = (this.imageViewport?.width ?? 0) / zoom;
+      const height = (this.imageViewport?.height ?? 0) / zoom;
+      const caption = Boolean(this.image.size && height >= 48);
+      const s = fit(this.image.size, Math.max(1, Math.floor(width - 16)), Math.max(1, Math.floor(height - (caption ? 32 : 16))));
+      return div().id(`image-preview-${this.id}`).flex_1().min_w(0).min_h(0).flex().items_center().justify_center().bg(th.background)
+        .on_size_change((size, cx) => { this.imageViewport = size; cx.notify(); })
+        .when(width > 0 && height > 0, (el) => el.child(v_flex().gap(8).min_w(0).max_w(width).items_center()
+          .child(image(this.image.rel).w(s.w).h(s.h))
+          .when(caption, (body) => body.child(div().w_full().text_center().truncate().text_size(11).text_color(th.dim).child(`${this.image.size.w} × ${this.image.size.h}`)))));
     }
     const note = { loading: t("fileLoading"), binary: t("fileBinary"), missing: t("fileGone"), error: `${t("fileUnreadable")} ${this.error ?? ""}` }[this.kind];
     return div().flex_1().p(20).text_color(th.dim).child(note ?? "");
