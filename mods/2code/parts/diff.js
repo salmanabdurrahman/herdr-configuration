@@ -1,11 +1,11 @@
 // Read-only Changes and History, with unified/split diffs and local review notes.
 import { div, image, list } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, Scrollbar, Button } from "gpui-base";
 import { props, theme, settings, shared, setShared, appHome, openOverlay, closeOverlay } from "herdr";
 import { t } from "../lib/i18n.js";
 import { git, here } from "../lib/git.js";
 import { readChanges, fileDiff, commitFileDiff, unifiedRows, splitRows, history, commitFiles, isImage, imageVersions, imageSize, fit } from "../lib/changes.js";
-import { icon, alpha } from "../lib/ui.js";
+import { icon, alpha, tabFocus } from "../lib/ui.js";
 import { changedTree, filesUnder, savedClosed } from "../lib/tree.js";
 
 const ROW = 20;
@@ -369,13 +369,13 @@ export class Diff {
     const listHeight = Math.min(140, Math.max(66, height * 0.27));
     shared("2code.locale"); shared("2code.review");
     const queued = this.root ? reviewList(this.root).length : 0;
-    const seg = (id, label, on, click, glyph) => h_flex().id(id).h(26).px(9).gap(5).items_center().rounded(5).cursor_pointer().text_size(12)
+    const seg = (id, label, on, click, glyph) => Button.new(id).tab_stop(true).selected(on).focus((s) => s.bg(th.selected)).flex().h(26).px(9).gap(5).items_center().rounded(5).cursor_pointer().text_size(12)
       .bg(on ? th.background : th.raised).text_color(on ? th.foreground : th.dim).when(on, (e) => e.shadow_sm())
       .on_click(click).when(Boolean(glyph) && !(compact && queued > 0), (e) => e.child(icon(glyph, 13))).child(label);
     const f = this.file;
     const body = compact ? v_flex() : h_flex();
     return v_flex().id("diff-dialog").size_full().min_h(0).bg(th.popover).text_color(th.foreground).text_size(13)
-      .track_focus(this.handle).on_modifiers_changed((e) => { this.shift = Boolean(e.modifiers?.shift); })
+      .track_focus(this.handle).on_key_down(tabFocus).on_modifiers_changed((e) => { this.shift = Boolean(e.modifiers?.shift); })
       .on_size_change((size, cx) => { this.size = size; cx.notify(); })
       .child(h_flex().min_h(46).flex_none().px(12).py(6).gap(compact ? 5 : 10).flex_wrap().items_center().border_b(1).border_color(th.border)
         .child(h_flex().min_w(0).max_w(compact ? 90 : 180).gap(5).items_center()

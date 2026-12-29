@@ -2,7 +2,7 @@
 // checkout's files (tracked and untracked, not ignored), fuzzy-ranked; Enter
 // opens one in its own tab.
 import { div, image } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { props, theme, settings, exec, closeOverlay } from "herdr";
 import { t } from "../lib/i18n.js";
 import { git, READ } from "../lib/git.js";
@@ -33,8 +33,9 @@ export class Finder {
   init(p, cx) {
     this.p = p;
     this.files = null; this.at = 0;
+    this.scroll = ScrollHandle.new();
     this.input = InputState.new({ placeholder: t("findPlaceholder") });
-    this.input.on("change", (_e, cx) => { this.at = 0; cx.notify(); });
+    this.input.on("change", (_e, cx) => { this.at = 0; if (this.shown().length) this.scroll.scroll_to_item(0); cx.notify(); });
     this.input.on("submit", (_e, cx) => this.pick(this.shown()[this.at], cx));
     this.input.focus();
     cx.timer.after(200, () => this.input.focus());
@@ -81,6 +82,7 @@ export class Finder {
     if (e.key === "escape") return closeOverlay(props().overlay);
     if ((e.key === "down" || e.key === "up") && n) {
       this.at = (this.at + (e.key === "down" ? 1 : n - 1)) % n;
+      this.scroll.scroll_to_item(this.at);
       cx.stop_propagation(); cx.notify();
     }
   }
@@ -94,7 +96,7 @@ export class Finder {
       .child(h_flex().h(44).px(14).gap(8).items_center().border_b(1).border_color(th.border)
         .child(icon("search", 15).text_color(th.dim))
         .child(div().flex_1().child(Input.new(this.input).h(32).text_size(14).text_color(th.foreground))))
-      .child(v_flex().id("finder-list").flex_1().min_h(0).p(6).gap(1).overflow_y_scrollbar()
+      .child(v_flex().id("finder-list").flex_1().min_h(0).p(6).gap(1).overflow_y_scrollbar().track_scroll(this.scroll)
         .children(rows.map((f, i) => {
           const at = f.lastIndexOf("/"), name = f.slice(at + 1), dir = at > 0 ? f.slice(0, at) : "";
           return h_flex().id(`fd-${i}`).h(30).flex_none().px(8).gap(8).items_center().rounded(5).cursor_pointer()

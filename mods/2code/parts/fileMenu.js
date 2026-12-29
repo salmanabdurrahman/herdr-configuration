@@ -105,15 +105,16 @@ export class FilePrompt {
 
   render() {
     const th = theme(), mode = this.p.mode;
-    return v_flex().size_full().p(18).gap(10).bg(th.popover).text_color(th.foreground).text_size(13)
-      .child(div().text_size(15).font_semibold().child(t(mode === "rename" ? "rename" : mode === "folder" ? "newFolder" : "newFile")))
-      .child(div().text_size(12).text_color(th.dim).truncate().child(mode === "rename" ? this.p.path : this.p.folder))
-      .child(div().px(10).rounded(6).border_1().border_color(th.accent).bg(th.background).child(Input.new(this.input).h(32).text_size(13).text_color(th.foreground)))
-      .when(Boolean(this.error), (el) => el.child(div().text_size(12).text_color(th.ansi1).child(this.error)))
-      .child(div().flex_1())
-      .child(h_flex().gap(8).justify_end()
-        .child(button("cancel", th, t("cancel"), () => closeOverlay(props().overlay)))
-        .child(button("ok", th, t(mode === "rename" ? "rename" : "create"), (_e, cx) => this.go(cx), { primary: true, disabled: this.busy })));
+    const title = t(mode === "rename" ? "rename" : mode === "folder" ? "newFolder" : "newFile");
+    const path = mode === "rename" ? this.p.path : this.p.folder;
+    return dialogFrame(th, title, [
+      div().flex_none().text_size(12).min_w(0).text_color(th.dim).truncate().tooltip(path).child(path),
+      div().flex_none().px(10).rounded(6).border_1().border_color(th.accent).bg(th.background).child(Input.new(this.input).h(32).text_size(13).text_color(th.foreground)),
+      ...(this.error ? [div().flex_none().text_size(12).text_color(th.ansi1).whitespace_normal().child(this.error)] : []),
+    ], [
+      button("cancel", th, t("cancel"), () => closeOverlay(props().overlay)),
+      button("ok", th, t(mode === "rename" ? "rename" : "create"), (_e, cx) => this.go(cx), { primary: true, disabled: this.busy }),
+    ]);
   }
 }
 

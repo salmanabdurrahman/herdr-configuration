@@ -1,7 +1,7 @@
 // 2code's tab strip: terminals and open files side by side, line style, then
 // a New Terminal button.
 import { div, image, svg } from "gpui-kit";
-import { h_flex, ScrollHandle } from "gpui-base";
+import { Button, h_flex, ScrollHandle } from "gpui-base";
 import { panes, focused, run, theme, settings, openOverlay, shared, exec, appHome } from "herdr";
 import { fileIcon } from "../lib/fileIcons.js";
 import { editorOf, isDirty, baseName, pruneEditors, closeEditorTab } from "../lib/editor.js";
@@ -94,7 +94,7 @@ export class Tabs {
         .child(svg("mods/pane/unzoom.svg").size(12).flex_none().text_color(th.accent))))
       .when(Boolean(dot(c.status, th)), (el) => el.child(dot(c.status, th)))
       .when(unsaved, (el) => el.child(div().size(7).rounded(4).bg(th.foreground).flex_none()))
-      .child(div().id(`tab-close-${c.id}`).size(16).flex().items_center().justify_center().rounded(4).text_color(th.dim)
+      .child(Button.new(`tab-close-${c.id}`).tab_stop(c.active).accessibility_label(t("close")).focus((s) => s.bg(th.selected)).size(16).flex().items_center().justify_center().rounded(4).text_color(th.dim)
         .hover((s) => s.bg(th.hover).text_color(th.foreground))
         .on_click((_e, cx) => { cx.stop_propagation(); closeEditorTab(c.id); })
         .child(icon("x", 11)));
@@ -114,7 +114,7 @@ export class Tabs {
         .on_size_change((_size, cx) => { if (active >= 0) { this.scroll.scroll_to_item(active); cx.notify(); } })
         .children(tabs.map((c) => this.tab(c, th, all))))
       .child(h_flex().h_full().flex_none().items_center()
-        .child(h_flex().id("tab-new").h_full().px(10).gap(6).items_center().cursor_pointer().text_color(th.dim)
+        .child(Button.new("tab-new").tab_stop(true).focus((s) => s.bg(th.selected)).flex().h_full().px(10).gap(6).items_center().cursor_pointer().text_color(th.dim)
           .hover((s) => s.text_color(th.foreground))
           .on_click((_e, cx) => this.newTerminal(cx))
           .child(icon("plus", 13)).child(t("newTerminal"))));

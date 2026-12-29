@@ -2,18 +2,21 @@
 // searchable list marking the current branch, the trunk and branches another
 // worktree has checked out, with ahead/behind counts.
 import { div } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { props, theme, closeOverlay } from "herdr";
 import { t } from "../lib/i18n.js";
 import { git } from "../lib/git.js";
 import { icon, alpha } from "../lib/ui.js";
 
+const canSwitch = (b) => Boolean(b && !b.current && !b.used);
+
 export class Branches {
   init(p, cx) {
     this.p = p;
-    this.list = null; this.at = 0; this.error = null;
+    this.list = null; this.at = -1; this.error = null;
+    this.scroll = ScrollHandle.new();
     this.input = InputState.new({ placeholder: t("searchBranches") });
-    this.input.on("change", (_e, cx) => { this.at = 0; cx.notify(); });
+    this.input.on("change", (_e, cx) => { this.selectFirst(); cx.notify(); });
     this.input.on("submit", (_e, cx) => this.pick(this.shown()[this.at], cx));
     this.input.focus();
     cx.timer.after(300, () => this.input.focus());
@@ -43,6 +46,7 @@ export class Branches {
       }
       list.sort((a, b) => b.current - a.current || b.trunk - a.trunk);
       this.list = list;
+      this.selectFirst();
       cx.notify();
     });
   }
@@ -56,8 +60,13 @@ export class Branches {
     return (this.list ?? []).filter((b) => !q || b.name.toLowerCase().includes(q));
   }
 
+  selectFirst() {
+    this.at = this.shown().findIndex(canSwitch);
+    if (this.at >= 0) this.scroll.scroll_to_item(this.at);
+  }
+
   pick(b, cx) {
-    if (!b || b.current || b.used || this.busy) return;
+    if (!canSwitch(b) || this.busy) return;
     this.busy = true; this.error = null; cx.notify();
     cx.spawn(async (cx) => {
       const r = await git(this.p.root, b.remote ? ["switch", "--track", b.remote] : ["switch", b.name], this.p.on, 120_000);
@@ -68,9 +77,18 @@ export class Branches {
   }
 
   key(e, cx) {
-    const n = this.shown().length;
     if (e.key === "escape") return closeOverlay(props().overlay);
-    if ((e.key === "down" || e.key === "up") && n) { this.at = (this.at + (e.key === "down" ? 1 : n - 1)) % n; cx.stop_propagation(); cx.notify(); }
+    if (e.key !== "down" && e.key !== "up") return;
+    const rows = this.shown(), step = e.key === "down" ? 1 : -1;
+    let at = this.at < 0 && step < 0 ? 0 : this.at;
+    for (let i = 0; i < rows.length; i++) {
+      at = (at + step + rows.length) % rows.length;
+      if (!canSwitch(rows[at])) continue;
+      this.at = at;
+      this.scroll.scroll_to_item(at);
+      break;
+    }
+    cx.stop_propagation(); cx.notify();
   }
 
   render() {
@@ -83,9 +101,9 @@ export class Branches {
         .child(icon("git-branch", 15).text_color(th.muted)).child(div().text_size(15).font_semibold().child(t("switchBranch"))))
       .child(h_flex().mx(14).px(10).gap(6).items_center().rounded(6).border_1().border_color(th.accent).bg(th.background)
         .child(icon("search", 13).text_color(th.dim)).child(div().flex_1().child(Input.new(this.input).h(32).text_size(13).text_color(th.foreground))))
-      .child(v_flex().id("branch-list").flex_1().min_h(0).p(8).gap(1).overflow_y_scrollbar()
-        .children(rows.map((b, i) => h_flex().id(`b-${b.remote ?? b.name}`).h(32).px(8).gap(8).items_center().rounded(5)
-          .bg(i === this.at ? th.selected : th.popover).when(!b.current && !b.used, (el) => el.cursor_pointer().hover((s) => s.bg(th.hover)))
+      .child(v_flex().id("branch-list").flex_1().min_h(0).p(8).gap(1).overflow_y_scrollbar().track_scroll(this.scroll)
+        .children(rows.map((b, i) => h_flex().id(`b-${b.remote ?? b.name}`).h(32).flex_none().px(8).gap(8).items_center().rounded(5)
+          .bg(i === this.at ? th.selected : th.popover).when(canSwitch(b), (el) => el.cursor_pointer().hover((s) => s.bg(th.hover)))
           .on_click((_e, cx) => this.pick(b, cx))
           .child(icon(b.current ? "check" : "git-branch", 13).text_color(b.current ? th.foreground : th.dim))
           .child(div().flex_1().min_w(0).truncate().text_color(b.used ? th.dim : th.foreground).child(b.remote ?? b.name))

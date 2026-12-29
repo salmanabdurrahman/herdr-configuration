@@ -5,12 +5,12 @@ import { props, theme, spaces, run, closeOverlay } from "herdr";
 import { t } from "../lib/i18n.js";
 import { renameProject, removeProject, projectName } from "../lib/projects.js";
 import { place, repoOf } from "../lib/git.js";
-import { button } from "../lib/ui.js";
+import { button, tabFocus } from "../lib/ui.js";
 
 const close = () => closeOverlay(props().overlay);
 
 export function dialogFrame(th, title, body, actions) {
-  return v_flex().size_full().min_h(0).p(18).gap(12).bg(th.popover).text_color(th.foreground).text_size(13)
+  return v_flex().size_full().min_h(0).p(18).gap(12).on_key_down(tabFocus).bg(th.popover).text_color(th.foreground).text_size(13)
     .child(div().flex_none().min_w(0).truncate().tooltip(title).text_size(15).font_semibold().child(title))
     .child(v_flex().id("dialog-body").flex_1().min_h(0).gap(8).overflow_y_scrollbar().children(body))
     .child(h_flex().flex_none().gap(8).flex_wrap().justify_end().children(actions));

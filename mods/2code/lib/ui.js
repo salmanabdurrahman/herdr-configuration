@@ -1,4 +1,5 @@
 import { div, svg, image } from "gpui-kit";
+import { Button } from "gpui-base";
 import { t } from "./i18n.js";
 
 export const ICON = "mods/2code/icons";
@@ -49,9 +50,16 @@ export function find(node, id) {
   return null;
 }
 
+export function tabFocus(event, cx) {
+  if (event.key !== "tab" || event.modifiers?.control || event.modifiers?.alt || event.modifiers?.platform) return;
+  cx.stop_propagation();
+  if (event.modifiers?.shift) globalThis.window.focus_prev();
+  else globalThis.window.focus_next();
+}
+
 // A plain button: `label` is text or an element.
 export function button(id, t, label, onClick, { primary = false, disabled = false } = {}) {
-  return div().id(id).h(30).px(12).flex().items_center().justify_center().rounded(6).text_size(12.5)
+  return Button.new(id).disabled(disabled).tab_stop(!disabled).focus((s) => s.border_color(t.accent)).h(30).px(12).flex().items_center().justify_center().rounded(6).text_size(12.5)
     .border_1().border_color(primary ? t.solid : t.border)
     .bg(primary ? (disabled ? t.raised : t.solid) : t.background)
     .text_color(primary ? (disabled ? t.dim : t.solid_foreground) : t.foreground)
