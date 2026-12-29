@@ -1,5 +1,6 @@
 import { div, svg } from "gpui-kit";
-import { h_flex, v_flex, Popover } from "gpui-base";
+import { Button, h_flex, v_flex, Popover } from "gpui-base";
+import { run } from "herdr";
 import { DIMMED, ICON_SIZE, activeAccountDot, divider, levelColor, limitNumberColor, modIcon, providerIcon, usageBar } from "./kit.js";
 import { DENSITY } from "../lib/view.js";
 
@@ -55,7 +56,10 @@ export function statusBar(bar, t) {
   return h_flex().id("root").size_full().px(12).items_center().justify_end().overflow_hidden()
     .bg(t.chrome).when(bar.border !== false, (e) => e.border_t(1).border_color(t.border)).text_size(11.8).text_color(t.muted)
     .on_size_change(bar.onResize)
-    .child(Popover.new("ul-usage").anchor("bottom_right").open(bar.open)
+    .child(bar.panelCommand
+      ? Button.new("ul-usage-dock").accessibility_label("Toggle Usage panel").tooltip("Toggle Usage panel")
+        .cursor_pointer().focus((s) => s.bg(t.selected)).on_click(() => run(bar.panelCommand)).child(limitsTrigger(bar, t))
+      : Popover.new("ul-usage").anchor("bottom_right").open(bar.open)
       .on_open_change(bar.onOpen)
       .trigger(limitsTrigger(bar, t).cursor_pointer().tooltip("Usage"))
       .when(bar.open, (e) => e.content(v_flex().child(bar.panel).child(div().h(12).flex_none()))));

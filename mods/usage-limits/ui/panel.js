@@ -1,13 +1,13 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { iconButton, rule } from "./kit.js";
+import { iconButton, PANEL_INSET, rule } from "./kit.js";
 import { routerGroups, visibleRouterAccounts } from "../lib/router.js";
 import { nowS } from "../actions.js";
 import { limitsGroup, spendLine } from "./card.js";
 
 export function limitsPanel(model, panel) {
   const { t, act, cooling, router, routerLoading, routerError, routerCooling } = panel;
-  const body = v_flex().id("ul-usage-body").flex_1().min_h(0).overflow_y_scrollbar().p(12).gap(10);
+  const body = v_flex().id("ul-usage-body").flex_1().min_h(0).overflow_y_scrollbar().p(PANEL_INSET).gap(10);
   if (model.empty) body.child(div().text_color(t.dim).child("No direct account readings to show."));
   model.groups.forEach((g, i) => {
     if (i > 0) body.child(rule(t));
@@ -25,10 +25,12 @@ export function limitsPanel(model, panel) {
   // Leave room for the status bar, bottom clearance, and a window-edge margin.
   const width = Math.min(460, Math.max(0, (panel.viewport?.width ?? 484) - 24));
   const height = Math.min(420, Math.max(0, (panel.viewport?.height ?? 476) - 56));
-  return v_flex().w(width).h(height).min_h(0).rounded(8).border(1).border_color(t.border).shadow_lg()
-    .bg(t.popover).text_color(t.foreground).text_size(12)
-    .child(h_flex().h(40).px(12).flex_none().items_center().gap(6).border_b(1).border_color(t.border)
-      .child(iconButton({ id: "ul-close", icon: "back", label: "Close Usage", enabled: true, onClick: panel.close }, t))
+  return v_flex().id("ul-usage-panel").min_w(0).min_h(0)
+    .when(panel.docked, (el) => el.size_full().bg(t.background).on_size_change(act.resize))
+    .when(!panel.docked, (el) => el.w(width).h(height).rounded(8).border(1).border_color(t.border).shadow_lg().bg(t.popover))
+    .text_color(t.foreground).text_size(12)
+    .child(h_flex().h(panel.docked ? 34 : 40).px(PANEL_INSET).flex_none().items_center().gap(6).border_b(1).border_color(t.border)
+      .when(!panel.docked, (el) => el.child(iconButton({ id: "ul-close", icon: "back", label: "Close Usage", enabled: true, onClick: panel.close }, t)))
       .child(div().flex_1().font_semibold().child("Usage"))
       .child(iconButton({ id: "ul-refresh", icon: "refresh", label: "Refresh direct accounts", enabled: !cooling, onClick: act.refresh }, t))
       .child(iconButton({ id: "ul-settings", icon: "gear", label: "Settings", enabled: true, onClick: (cx) => act.openSettings(cx) }, t)))

@@ -1,5 +1,5 @@
 import { View } from "gpui-kit";
-import { checking, closeOverlay, props, setShared, settings, shared, theme, window } from "herdr";
+import { checking, closeOverlay, layout, props, setShared, settings, shared, theme, window } from "herdr";
 import { providersFor } from "./providers/index.js";
 import { KEY_PREFS, KEY_REFRESH, KEY_STATE, nowS, refreshCooling, states, viewActions } from "./actions.js";
 import { runProviderHelper, readRouterUsage } from "./io/helpers.js";
@@ -18,7 +18,16 @@ const BAR_PADDING_W = 24;
 const ROUTER_REFRESH_S = 300;
 const ROUTER_MANUAL_COOLDOWN_S = 30;
 const KEY_ROUTER_CACHE = "usage-limits.router-quota";
-let routerInFlight = false;
+let routerOwner = null;
+
+function findBlock(node, id) {
+  if (node?.id === id) return node;
+  for (const child of node?.children ?? []) {
+    const found = findBlock(child, id);
+    if (found) return found;
+  }
+  return null;
+}
 let lastRouterAttempt = null;
 const routerCooling = (now) => lastRouterAttempt != null && now - lastRouterAttempt < ROUTER_MANUAL_COOLDOWN_S;
 const KEY_AGY_ACCOUNTS = "agy-accounts.v1";
@@ -27,6 +36,7 @@ export default class UsageLimits extends View {
   init(_props, cx) {
     const p = props();
     this.settingsPage = p?.page === "settings";
+    this.docked = p?.page === "panel";
     this.source = this.settingsPage ? p.source : p;
     this.providers = providersFor(this.source);
     this.act = viewActions(this);
@@ -43,20 +53,33 @@ export default class UsageLimits extends View {
     this.seenAgyEmail = states().agy?.accountEmail ?? null;
     this.agyRevision = 0;
     if (checking()) return;
-    this.tick(cx, true);
-    cx.timer.every(TICK_MS, (next) => this.tick(next, false));
+    if (!this.docked) {
+      this.tick(cx, true);
+      cx.timer.every(TICK_MS, (next) => this.tick(next, false));
+    }
     cx.timer.every(1000, (next) => {
       if (window()?.visible === false) return;
-      this.fetchNewlyWanted(next, this.prefs());
-      if (this.usageOpen) {
+      if (!this.docked) this.fetchNewlyWanted(next, this.prefs());
+      if (this.usageVisible()) {
         this.refreshRouter(next);
-        const cooling = routerCooling(nowS());
+        const cooling = `${routerCooling(nowS())}:${refreshCooling()}`;
         if (cooling !== this.wasRouterCooling) {
           this.wasRouterCooling = cooling;
           next.notify();
         }
       }
     });
+  }
+
+  usageVisible() {
+    if (!this.docked) return this.usageOpen;
+    const p = props();
+    const stack = findBlock(layout(), p.stack);
+    return Boolean(stack && !stack.hidden && stack.active === p.child);
+  }
+
+  close() {
+    if (routerOwner === this) routerOwner = null;
   }
 
   prefs() {
@@ -160,8 +183,10 @@ export default class UsageLimits extends View {
     const zoom = settings().zoom;
     const draw = {
       t, act: this.act, prefs, providers: this.providers, hovered: this.hovered, cooling: refreshCooling(),
+      docked: this.docked,
       viewport: viewport && { width: viewport.width / zoom, height: viewport.height / zoom },
-      router: shared(KEY_ROUTER_CACHE), routerLoading: this.routerLoading, routerError: this.routerError,
+      width: this.width / zoom,
+      router: shared(KEY_ROUTER_CACHE), routerLoading: Boolean(routerOwner), routerError: this.routerError,
       routerCooling: routerCooling(nowS()),
       close: (cx) => this.setUsageOpen(false, cx),
       refreshRouter: (cx) => this.refreshRouter(cx, true),
@@ -177,23 +202,30 @@ export default class UsageLimits extends View {
   }
 
   refreshRouter(cx, manual = false) {
-    if (checking() || !this.usageOpen || routerInFlight || window()?.visible === false) return;
+    if (checking() || !this.usageVisible() || routerOwner || window()?.visible === false) return;
     const now = nowS();
     const last = Math.max(shared(KEY_ROUTER_CACHE)?.at ?? 0, lastRouterAttempt ?? 0);
     if (manual ? routerCooling(now) : now - last < ROUTER_REFRESH_S) return;
-    this.routerLoading = routerInFlight = true;
+    routerOwner = this;
     lastRouterAttempt = now;
     this.routerError = null;
     cx.notify();
     cx.spawn(async (cx) => {
       try {
         const result = await readRouterUsage();
+        if (routerOwner !== this) return;
         this.routerError = result.error ?? result.warning ?? null;
         if (!result.error && Array.isArray(result.accounts)) {
           setShared(KEY_ROUTER_CACHE, mergeRouterQuota(shared(KEY_ROUTER_CACHE), result));
         }
-      } catch { this.routerError = "Could not read local 9router quota."; }
-      finally { this.routerLoading = routerInFlight = false; cx.notify(); }
+      } catch {
+        if (routerOwner === this) this.routerError = "Could not read local 9router quota.";
+      } finally {
+        if (routerOwner === this) {
+          routerOwner = null;
+          cx.notify();
+        }
+      }
     });
   }
 
@@ -204,11 +236,12 @@ export default class UsageLimits extends View {
         () => closeOverlay(props().overlay));
     }
     const t = theme();
+    if (this.docked) return this.drawPanel(t, prefs);
     const model = barModel(this.visibleStates(), prefs, nowS(), this.providers);
     const room = this.width ? this.width / settings().zoom - BAR_PADDING_W : Infinity;
     return statusBar({
       model, density: chooseDensity(model, room, prefs.showBars), border: props()?.border,
-      onResize: this.act.resize, open: this.usageOpen,
+      onResize: this.act.resize, open: this.usageOpen, panelCommand: props()?.panelCommand,
       onOpen: (open, cx) => this.setUsageOpen(open, cx),
       panel: this.usageOpen ? this.drawPanel(t, prefs) : null,
     }, t);

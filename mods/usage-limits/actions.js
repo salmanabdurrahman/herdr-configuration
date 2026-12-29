@@ -1,4 +1,4 @@
-import { openOverlay, props, setShared, shared } from "herdr";
+import { openOverlay, setShared, shared } from "herdr";
 import { hoveredAfter } from "./lib/view.js";
 import { spendBarOn } from "./lib/settings.js";
 import { toggleFolded, togglePanel, toggleProvider, toggleShowBars, toggleShowRemaining, toggleShowResetTime, toggleSpendOnBar, toggleWindow } from "./lib/prefs.js";
@@ -28,9 +28,9 @@ function pointerActions(view) {
 function panelActions(view) {
   return {
     openSettings(cx) {
-      view.setUsageOpen(false, cx);
+      if (!view.docked) view.setUsageOpen(false, cx);
       openOverlay({ mod: "usage-limits", kind: "dialog", width: 360,
-        props: { page: "settings", source: props() } });
+        props: { page: "settings", source: view.source } });
     },
     refresh(cx) {
       if (!refreshCooling()) setShared(KEY_REFRESH, Date.now());

@@ -1,9 +1,9 @@
 // The 2code top bar: the side-panel switch (Files / Git with +/- stats), the
 // project (click: open its folder) and branch (click: switch branch) in the
 // middle, then the pull request, "Open in…" and the project's settings.
-import { div } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { run, theme, layout, readTextFile, shared, openOverlay, exec, window, settings } from "herdr";
+import { run, theme, layout, readTextFile, setShared, shared, openOverlay, exec, window, settings } from "herdr";
 import { savedProjects, projectName } from "../lib/projects.js";
 import { t } from "../lib/i18n.js";
 import { git, repoOf, here } from "../lib/git.js";
@@ -13,8 +13,16 @@ import { DIFF_GIT, DIFF_READ } from "../lib/changes.js";
 import { openDiffDialog } from "./diff.js";
 
 const PR_EVERY = 60_000;
+const PANEL_WIDTH = { files: 260, "usage-panel": 420 };
+const panelWidthKey = (id) => `2code.panel-width.${id}`;
 
 export class Topbar {
+  static COMMANDS = ["toggleUsage"];
+
+  command(name) {
+    if (name === "toggleUsage") this.togglePanel("usage-panel");
+  }
+
   init(_props, cx) {
     this.stats = { add: 0, del: 0 };
     this.repo = null;
@@ -82,6 +90,24 @@ export class Topbar {
     });
   }
 
+  togglePanel(id) {
+    const panel = find(layout(), "panel");
+    if (!panel?.children?.some((child) => child.id === id)) return;
+    const width = panel.size?.px;
+    if (PANEL_WIDTH[panel.active] && Number.isFinite(width)) setShared(panelWidthKey(panel.active), width);
+    if (!panel.hidden && panel.active === id) {
+      run("layout.hide", { id: "panel" });
+      return;
+    }
+    if (panel.active !== id) {
+      const saved = shared(panelWidthKey(id));
+      const target = Number.isFinite(saved) ? saved : PANEL_WIDTH[id];
+      run("layout.resize", { id: "panel", px: Math.max(panel.min ?? 0, Math.min(panel.max ?? Infinity, target)) });
+      run("layout.select", { stack: "panel", child: id });
+    }
+    run("layout.show", { id: "panel" });
+  }
+
   panelButton(id, glyph, label, th) {
     const panel = find(layout(), "panel");
     const active = panel && !panel.hidden && panel.active === id;
@@ -89,11 +115,8 @@ export class Topbar {
       .bg(active ? th.background : th.raised).text_color(active ? th.foreground : th.dim)
       .when(active, (el) => el.shadow_sm())
       .hover((s) => s.text_color(th.foreground)).on_mouse_down("left", stop)
-      .on_click(() => {
-        if (active) run("layout.hide", { id: "panel" });
-        else { run("layout.select", { stack: "panel", child: id }); run("layout.show", { id: "panel" }); }
-      })
-      .child(icon(glyph, 14));
+      .on_click(() => this.togglePanel(id))
+      .child(glyph);
   }
 
   prChip(pr, th) {
@@ -151,7 +174,9 @@ export class Topbar {
           .child(icon("git-branch", 13)).child(div().truncate().child(branch)))))
       .when(Boolean(pr), (el) => el.child(this.prChip(pr, th)))
       .child(h_flex().p(3).gap(2).rounded(8).bg(th.raised)
-        .child(this.panelButton("files", "folder", t("files"), th))
+        .child(this.panelButton("files", icon("folder", 14), t("files"), th))
+        .when(Boolean(find(root, "usage-panel")), (el) => el.child(this.panelButton("usage-panel",
+          svg("mods/usage-limits/icons/gauge.svg").size(14).flex_none(), t("usage"), th)))
         .child(h_flex().id("mode-changes").h(26).px(8).gap(5).items_center().rounded(6).cursor_pointer()
           .text_color(th.muted).hover((s) => s.bg(th.hover)).on_mouse_down("left", stop)
           .accessibility_label(t("changes")).tooltip(t("changes")).on_click(() => openDiffDialog())

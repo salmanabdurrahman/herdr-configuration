@@ -6,6 +6,7 @@ import { MOD } from "../lib/mod.js";
 export const NO_READING = "—";
 export const SESSION_TITLE = "This session";
 export const DIMMED = 0.55;
+export const PANEL_INSET = 12;
 export const LEFT_COLUMN_W = 48;
 export const PERCENT_COLUMN_W = 36;
 export const ICON_SIZE = 13;
