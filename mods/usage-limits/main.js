@@ -1,7 +1,7 @@
 import { View } from "gpui-kit";
 import { checking, closeOverlay, layout, props, setShared, settings, shared, theme, window } from "herdr";
 import { providersFor } from "./providers/index.js";
-import { KEY_PREFS, KEY_REFRESH, KEY_STATE, nowS, refreshCooling, states, viewActions } from "./actions.js";
+import { KEY_AGY_SWITCH, KEY_PREFS, KEY_STATE, nowS, refreshCooling, states, viewActions } from "./actions.js";
 import { runProviderHelper, readRouterUsage } from "./io/helpers.js";
 import { barModel, cardModel, chooseDensity, wanted } from "./lib/view.js";
 import { effectivePrefs } from "./lib/prefs.js";
@@ -11,14 +11,19 @@ import { limitsPanel } from "./ui/panel.js";
 import { mergeRouterQuota } from "./lib/router.js";
 import { settingsPanel } from "./ui/settings.js";
 
-const FETCH_EVERY_S = 60;
-const NOT_INSTALLED_FETCH_EVERY_S = 60 * 60;
-const TICK_MS = 60 * 1000;
+const FETCH_EVERY_S = 300;
 const BAR_PADDING_W = 24;
-const ROUTER_REFRESH_S = 300;
-const ROUTER_MANUAL_COOLDOWN_S = 30;
 const KEY_ROUTER_CACHE = "usage-limits.router-quota";
-let routerOwner = null;
+const KEY_AGY_ACCOUNTS = "agy-accounts.v1";
+const ROUTER = "9router";
+const attempts = new Map();
+const fetching = new Map();
+// A detached view's helper can outlive its callback (router timeout: 100s).
+const DETACHED_GRACE_S = 120;
+let routerRetryAt = 0;
+let routerResult = null;
+const agyAccount = () => shared(KEY_AGY_ACCOUNTS)?.activeEmail ?? null;
+const due = (id, observedAt, now) => now - Math.max(attempts.get(id) ?? -Infinity, observedAt ?? -Infinity) >= FETCH_EVERY_S;
 
 function findBlock(node, id) {
   if (node?.id === id) return node;
@@ -28,9 +33,6 @@ function findBlock(node, id) {
   }
   return null;
 }
-let lastRouterAttempt = null;
-const routerCooling = (now) => lastRouterAttempt != null && now - lastRouterAttempt < ROUTER_MANUAL_COOLDOWN_S;
-const KEY_AGY_ACCOUNTS = "agy-accounts.v1";
 
 export default class UsageLimits extends View {
   init(_props, cx) {
@@ -45,28 +47,17 @@ export default class UsageLimits extends View {
       this.settingsFocus.focus();
       return;
     }
-    Object.assign(this, {
-      width: 0, usageOpen: false,
-      lastFetchAtS: {}, fetching: {}, pendingRefresh: {},
-    });
-    this.seenRefresh = shared(KEY_REFRESH) ?? 0;
-    this.seenAgyEmail = states().agy?.accountEmail ?? null;
-    this.agyRevision = 0;
+    this.width = 0;
+    this.usageOpen = false;
     if (checking()) return;
-    if (!this.docked) {
-      this.tick(cx, true);
-      cx.timer.every(TICK_MS, (next) => this.tick(next, false));
-    }
     cx.timer.every(1000, (next) => {
       if (window()?.visible === false) return;
-      if (!this.docked) this.fetchNewlyWanted(next, this.prefs());
-      if (this.usageVisible()) {
-        this.refreshRouter(next);
-        const cooling = `${routerCooling(nowS())}:${refreshCooling()}`;
-        if (cooling !== this.wasRouterCooling) {
-          this.wasRouterCooling = cooling;
-          next.notify();
-        }
+      if (this.canRefresh()) this.tick(next);
+      // Update reset countdowns even when the status bar is showing cached data.
+      const display = `${Math.floor(nowS() / 30)}:${refreshCooling()}:${fetching.size}:${routerResult?.at}`;
+      if (display !== this.display) {
+        this.display = display;
+        next.notify();
       }
     });
   }
@@ -78,91 +69,65 @@ export default class UsageLimits extends View {
     return Boolean(stack && !stack.hidden && stack.active === p.child);
   }
 
+  canRefresh() {
+    return !checking() && this.usageVisible() && window()?.visible !== false;
+  }
+
   close() {
-    if (routerOwner === this) routerOwner = null;
+    for (const job of fetching.values()) {
+      if (job.owner === this) job.detachedUntil = nowS() + DETACHED_GRACE_S;
+    }
   }
 
   prefs() {
     return effectivePrefs(shared(KEY_PREFS), this.source);
   }
 
-  syncAgyAccount() {
-    const email = shared(KEY_AGY_ACCOUNTS)?.activeEmail ?? null;
-    const st = states();
-    if (email === this.seenAgyEmail && (st.agy?.accountEmail ?? null) === email
-      && !st.agy?.lastGood) return false;
-    this.seenAgyEmail = email;
-    this.agyRevision++;
-    if (st.agy?.lastGood || st.agy?.report || st.agy?.accountEmail !== email) {
-      setShared(KEY_STATE, {
-        ...st,
-        agy: { report: null, lastGood: null, installed: st.agy?.installed ?? null, accountEmail: email },
-      });
+  tick(cx, manual = false) {
+    if (!this.canRefresh()) return;
+    const now = nowS(), st = this.visibleStates(), prefs = this.prefs();
+    for (const [id, job] of fetching) {
+      if (job.detachedUntil != null && now >= job.detachedUntil) fetching.delete(id);
     }
-    return true;
-  }
-
-  tick(cx, force) {
-    if (!force && window()?.visible === false) return;
-    const accountChanged = this.syncAgyAccount();
-    const asked = shared(KEY_REFRESH) ?? 0;
-    const refreshRequested = asked !== this.seenRefresh;
-    if (refreshRequested) this.seenRefresh = asked;
-    const st = states();
-    const prefs = this.prefs();
+    const agyEmail = agyAccount(), agySwitch = shared(KEY_AGY_SWITCH) ?? 0;
     for (const p of this.providers) {
-      if (!wanted(prefs, p, st, this.providers)) continue;
-      const every = st[p.id]?.installed === false ? NOT_INSTALLED_FETCH_EVERY_S : FETCH_EVERY_S;
-      const forceProvider = force || refreshRequested || (accountChanged && p.id === "agy");
-      if (forceProvider || nowS() - (this.lastFetchAtS[p.id] ?? 0) >= every) {
-        this.fetch(p, cx, { force: refreshRequested || (accountChanged && p.id === "agy") });
+      if (fetching.has(p.id) || !wanted(prefs, p, st, this.providers)) continue;
+      const reading = st[p.id];
+      const accountChanged = p.id === "agy" && ((reading?.accountEmail ?? null) !== agyEmail || (reading?.accountSwitch ?? 0) !== agySwitch);
+      if (manual || accountChanged || due(p.id, reading?.report?.observedAt, now)) {
+        this.fetch(p, cx, agyEmail, agySwitch);
       }
     }
-    cx.notify();
+    if (!fetching.has(ROUTER) && now >= routerRetryAt && (manual || due(ROUTER, shared(KEY_ROUTER_CACHE)?.at, now))) {
+      this.refreshRouter(cx);
+    }
+    if (manual) cx.notify();
   }
 
-  fetch(p, cx, { force = false } = {}) {
-    if (this.fetching[p.id]) {
-      if (force) this.pendingRefresh[p.id] = true;
-      return;
-    }
-    const agyEmail = p.id === "agy" ? (shared(KEY_AGY_ACCOUNTS)?.activeEmail ?? null) : null;
-    const agyRevision = this.agyRevision;
-    this.fetching[p.id] = true;
-    this.pendingRefresh[p.id] = false;
-    this.lastFetchAtS[p.id] = nowS();
+  fetch(p, cx, agyEmail, agySwitch) {
+    const job = { owner: this };
+    fetching.set(p.id, job);
+    attempts.set(p.id, nowS());
+    const owner = p.id === "agy" ? agyEmail : null;
+    const prev = states()[p.id] ?? NEVER_FETCHED;
     cx.spawn(async (later) => {
-      const prev = states()[p.id] ?? NEVER_FETCHED;
-      const next = await runProviderHelper(p)
-        .then((r) => fetchedState(prev, p, r, nowS(), agyEmail))
-        .catch((e) => crashedState(prev, p, e, nowS(), agyEmail));
-      this.fetching[p.id] = false;
-      const currentEmail = p.id === "agy" ? (shared(KEY_AGY_ACCOUNTS)?.activeEmail ?? null) : null;
-      if (p.id === "agy" && (currentEmail !== agyEmail || this.agyRevision !== agyRevision)) {
-        this.pendingRefresh[p.id] = true;
-      } else {
-        setShared(KEY_STATE, { ...states(), [p.id]: next });
+      try {
+        const next = await runProviderHelper(p)
+          .then((r) => fetchedState(prev, p, r, nowS(), owner))
+          .catch((e) => crashedState(prev, p, e, nowS(), owner));
+        if (fetching.get(p.id) !== job || job.detachedUntil != null) return;
+        if (p.id === "agy" && (agyAccount() !== owner || (shared(KEY_AGY_SWITCH) ?? 0) !== agySwitch)) {
+          attempts.delete(p.id);
+          return;
+        }
+        setShared(KEY_STATE, { ...states(), [p.id]: p.id === "agy" ? { ...next, accountSwitch: agySwitch } : next });
+      } finally {
+        if (fetching.get(p.id) === job) {
+          fetching.delete(p.id);
+          if (job.detachedUntil == null) later.notify();
+        }
       }
-      if (this.pendingRefresh[p.id]) {
-        this.pendingRefresh[p.id] = false;
-        this.fetch(p, later);
-      }
-      later.notify();
     });
-  }
-
-  fetchNewlyWanted(cx, prefs) {
-    const accountChanged = this.syncAgyAccount();
-    const st = states();
-    const want = this.providers.filter((p) => wanted(prefs, p, st, this.providers));
-    const asked = shared(KEY_REFRESH) ?? 0;
-    const refresh = asked !== this.seenRefresh;
-    this.seenRefresh = asked;
-    for (const p of want) {
-      const force = refresh || accountChanged && p.id === "agy";
-      if (force || this.unwanted?.[p.id]) this.fetch(p, cx, { force });
-    }
-    this.unwanted = Object.fromEntries(this.providers.filter((p) => !want.includes(p)).map((p) => [p.id, true]));
   }
 
   visibleStates() {
@@ -170,7 +135,7 @@ export default class UsageLimits extends View {
     const email = shared(KEY_AGY_ACCOUNTS)?.activeEmail ?? null;
     if (!st.agy) return st;
     // Render can run before the deferred account sync clears shared state.
-    if ((st.agy.accountEmail ?? null) !== email) {
+    if ((st.agy.accountEmail ?? null) !== email || (st.agy.accountSwitch ?? 0) !== (shared(KEY_AGY_SWITCH) ?? 0)) {
       return { ...st, agy: { ...st.agy, report: null, lastGood: null } };
     }
     return st.agy.lastGood ? { ...st, agy: { ...st.agy, lastGood: null } } : st;
@@ -178,7 +143,8 @@ export default class UsageLimits extends View {
 
   drawPanel(t, prefs) {
     const st = this.visibleStates();
-    const panel = cardModel(st, nowS(), this.providers, prefs);
+    const status = Object.fromEntries(this.providers.map((p) => [p.id, { ...st[p.id], refreshing: fetching.has(p.id) }]));
+    const panel = cardModel(status, nowS(), this.providers, prefs);
     const viewport = globalThis.window?.viewport_size?.();
     const zoom = settings().zoom;
     const draw = {
@@ -186,10 +152,10 @@ export default class UsageLimits extends View {
       docked: this.docked,
       viewport: viewport && { width: viewport.width / zoom, height: viewport.height / zoom },
       width: this.width / zoom,
-      router: shared(KEY_ROUTER_CACHE), routerLoading: Boolean(routerOwner), routerError: this.routerError,
-      routerCooling: routerCooling(nowS()),
+      router: shared(KEY_ROUTER_CACHE), routerLoading: fetching.has(ROUTER),
+      directLoading: this.providers.some((p) => fetching.has(p.id)),
+      routerError: routerResult?.error, routerWarning: routerResult?.warning,
       close: (cx) => this.setUsageOpen(false, cx),
-      refreshRouter: (cx) => this.refreshRouter(cx, true),
     };
     return limitsPanel(panel, draw);
   }
@@ -198,32 +164,28 @@ export default class UsageLimits extends View {
     this.usageOpen = open;
     if (!open) this.hovered = null;
     cx.notify();
-    if (open) this.refreshRouter(cx);
+    if (open) this.tick(cx);
   }
 
-  refreshRouter(cx, manual = false) {
-    if (checking() || !this.usageVisible() || routerOwner || window()?.visible === false) return;
-    const now = nowS();
-    const last = Math.max(shared(KEY_ROUTER_CACHE)?.at ?? 0, lastRouterAttempt ?? 0);
-    if (manual ? routerCooling(now) : now - last < ROUTER_REFRESH_S) return;
-    routerOwner = this;
-    lastRouterAttempt = now;
-    this.routerError = null;
-    cx.notify();
+  refreshRouter(cx) {
+    const job = { owner: this };
+    fetching.set(ROUTER, job);
+    attempts.set(ROUTER, nowS());
     cx.spawn(async (cx) => {
       try {
         const result = await readRouterUsage();
-        if (routerOwner !== this) return;
-        this.routerError = result.error ?? result.warning ?? null;
-        if (!result.error && Array.isArray(result.accounts)) {
-          setShared(KEY_ROUTER_CACHE, mergeRouterQuota(shared(KEY_ROUTER_CACHE), result));
-        }
+        if (fetching.get(ROUTER) !== job) return;
+        if (result.status === 401 || result.status === 429) routerRetryAt = nowS() + FETCH_EVERY_S;
+        if (job.detachedUntil != null) return;
+        const valid = Array.isArray(result.accounts);
+        routerResult = { at: nowS(), error: result.error ?? (!valid ? "Could not read local 9router quota." : null), warning: result.warning };
+        if (!routerResult.error) setShared(KEY_ROUTER_CACHE, mergeRouterQuota(shared(KEY_ROUTER_CACHE), result));
       } catch {
-        if (routerOwner === this) this.routerError = "Could not read local 9router quota.";
+        if (fetching.get(ROUTER) === job && job.detachedUntil == null) routerResult = { at: nowS(), error: "Could not read local 9router quota." };
       } finally {
-        if (routerOwner === this) {
-          routerOwner = null;
-          cx.notify();
+        if (fetching.get(ROUTER) === job) {
+          fetching.delete(ROUTER);
+          if (job.detachedUntil == null) cx.notify();
         }
       }
     });

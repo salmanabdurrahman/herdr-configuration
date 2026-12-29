@@ -103,24 +103,25 @@ function readingStatus(report, lastGood, now) {
     status: report.message ?? report.status,
     failed: true,
     dim: true,
-    age: lastGood ? `Last reading ${ago(lastGood.observedAt, now)}` : null,
+    age: lastGood ? `Cached · last reading ${ago(lastGood.observedAt, now)}` : null,
   };
 }
 
 function spendGroup(p, st, now) {
   const { report = null, lastGood = null } = st ?? {};
-  if (!report) return null;
+  if (!report && !st?.refreshing) return null;
   const source = shownReading(st);
   if (source && !usedThisWeek(source)) return null;
   return {
     providerId: p.id, name: p.name, icon: p.icon, kind: "spend", plan: null, rows: [], folded: false, summary: null,
-    ...readingStatus(report, lastGood, now),
+    ...(report ? readingStatus(report, lastGood, now) : WAITING),
     today: source ? tokens(source.spend.today) : null,
     week: source ? tokens(source.spend.week) : null,
   };
 }
 
-const LOADING = { status: "loading…", failed: false, dim: false, age: null };
+const WAITING = { status: "Waiting for refresh…", failed: false, dim: false, age: null };
+export const REFRESHING = "Refreshing…";
 
 const FOLDED_ROOM_W = 121;
 const NAME_CHAR_W = 7.5;
@@ -144,7 +145,7 @@ function limitsGroup(p, st, now, prefs) {
   return {
     providerId: p.id, name: p.name, icon: p.icon,
     plan,
-    ...(report ? readingStatus(report, lastGood, now) : LOADING),
+    ...(report ? readingStatus(report, lastGood, now) : WAITING),
     rows: report ? windows.map((w) => cardRow(w, now, prefs.showRemaining)) : [],
     kind: "limits",
     folded: isFolded(prefs, p.id),
@@ -164,7 +165,7 @@ function panelGroup(p, st, now, prefs) {
 export function cardModel(states, now, providers = PROVIDERS, prefs = effectivePrefs(), active = null) {
   const groups = providers.map((p) => {
     const g = panelGroup(p, states[p.id], now, prefs);
-    return g && { ...g, ...marked(p, active) };
+    return g && { ...g, ...marked(p, active), refreshing: Boolean(states[p.id]?.refreshing) };
   }).filter(Boolean);
   return { groups, empty: groups.length === 0, arrows: groups.length >= 3 };
 }

@@ -34,7 +34,7 @@ export function mergeRouterQuota(previous, current) {
 export const visibleRouterAccounts = (router) => (router?.accounts ?? []).filter(({ provider }) =>
   provider !== "openai-compatible" && !provider.startsWith("openai-compatible-"));
 
-export function routerGroups(router, now, prefs) {
+export function routerGroups(router, now, prefs, { error, refreshing } = {}) {
   const providers = [], states = {};
   for (const account of visibleRouterAccounts(router)) {
     const known = PROVIDERS.find((p) => p.id === account.provider);
@@ -43,9 +43,10 @@ export function routerGroups(router, now, prefs) {
     providers.push({ id, name, icon: known?.icon ?? "mods/usage-limits/icons/gauge.svg", iconId: known?.id ?? "router" });
     const windows = windowsFor(account);
     const reading = windows.length ? okReport("9router", now, windows, null, account.observedAt ?? router.at) : null;
-    states[id] = account.error
-      ? { report: unavailableReport("9router", `${account.error}${reading ? " · cached" : ""}`, now), lastGood: reading }
-      : { report: reading ?? unavailableReport("9router", Object.values(account.quotas ?? {}).some((window) => window?.unlimited === true)
+    const failed = error ?? account.error;
+    states[id] = failed
+      ? { refreshing, report: unavailableReport("9router", failed, now), lastGood: reading }
+      : { refreshing, report: reading ?? unavailableReport("9router", Object.values(account.quotas ?? {}).some((window) => window?.unlimited === true)
           ? "Unlimited" : "Quota not available", now) };
   }
   const model = cardModel(states, now, providers, prefs);

@@ -32,6 +32,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def quota_accounts(connections, request):
     accounts, seen, labels = [], set(), {}
     stopped = None
+    stop_status = None
     # Keep the batch bounded even when connections are slow or numerous.
     deadline = time.monotonic() + 55
     for row in connections:
@@ -55,6 +56,7 @@ def quota_accounts(connections, request):
         except urllib.error.HTTPError as err:
             account['error'] = f'Quota unavailable (HTTP {err.code})'
             if err.code in (401, 429):
+                stop_status = err.code
                 stopped = f'Refresh paused (HTTP {err.code})'
         except (OSError, ValueError):
             account['error'] = 'Quota unavailable'
@@ -75,8 +77,8 @@ def quota_accounts(connections, request):
             elif not isinstance(reply, dict) or reply.get('error') or reply.get('message'):
                 account['error'] = 'Quota unavailable'
     if accounts and all('error' in account for account in accounts):
-        return {'error': 'Could not refresh quota for any active 9router connection.'}
-    return {'at': int(time.time()), 'accounts': accounts, **({'warning': stopped} if stopped else {})}
+        return {'error': stopped or 'Could not refresh quota for any active 9router connection.', 'status': stop_status}
+    return {'at': int(time.time()), 'accounts': accounts, **({'warning': stopped, 'status': stop_status} if stopped else {})}
 
 def local_listener():
     # A guard against misconfiguration, not proof of the server's identity.
@@ -135,7 +137,7 @@ def read_usage():
             return {'error': 'This 9router version returned an unsupported connections format.'}
         return quota_accounts(connections, request)
     except urllib.error.HTTPError as err:
-        return {'error': f'9router dashboard returned HTTP {err.code}. No retry was attempted.'}
+        return {'error': f'9router dashboard returned HTTP {err.code}. No retry was attempted.', 'status': err.code}
     except (OSError, ValueError, AttributeError, TypeError):
         return {'error': 'Local 9router dashboard or usage data is unavailable.'}
     finally:

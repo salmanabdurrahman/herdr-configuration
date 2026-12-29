@@ -5,12 +5,14 @@ import { toggleFolded, togglePanel, toggleProvider, toggleShowBars, toggleShowRe
 
 export const KEY_STATE = "usage-limits.state";
 export const KEY_PREFS = "usage-limits.prefs";
-export const KEY_REFRESH = "usage-limits.refresh";
-const REFRESH_COOLDOWN_S = 30;
+// Antigravity Accounts updates this marker after a confirmed account switch.
+export const KEY_AGY_SWITCH = "usage-limits.refresh";
+const REFRESH_COOLDOWN_MS = 30_000;
+let lastManualRefresh = null;
 
 export const nowS = () => Math.floor(Date.now() / 1000);
 export const states = () => shared(KEY_STATE) ?? {};
-export const refreshCooling = () => nowS() - Math.floor((shared(KEY_REFRESH) ?? 0) / 1000) < REFRESH_COOLDOWN_S;
+export const refreshCooling = () => lastManualRefresh != null && Date.now() - lastManualRefresh < REFRESH_COOLDOWN_MS;
 
 function pointerActions(view) {
   return {
@@ -33,8 +35,9 @@ function panelActions(view) {
         props: { page: "settings", source: view.source } });
     },
     refresh(cx) {
-      if (!refreshCooling()) setShared(KEY_REFRESH, Date.now());
-      cx.notify();
+      if (refreshCooling() || !view.canRefresh()) return;
+      lastManualRefresh = Date.now();
+      view.tick(cx, true);
     },
     fold(id, cx) {
       setShared(KEY_PREFS, toggleFolded(view.prefs(), id));

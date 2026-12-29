@@ -1,6 +1,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { DIMMED, PANEL_INSET, LEFT_COLUMN_W, NO_READING, PERCENT_COLUMN_W, activeAccountDot, levelColor, limitNumberColor, modIcon, numberCell, providerIcon, usageBar } from "./kit.js";
+import { REFRESHING } from "../lib/view.js";
 
 const PANEL_BAR_W = 110;
 const DOCK_LABEL_W = 144;
@@ -70,9 +71,10 @@ function foldedNumbers(g, s, { t, docked, width }) {
 
 function groupWithoutSummary(g, head, panel) {
   const { t } = panel;
-  if (g.folded && g.failed) return v_flex().flex_none().gap(8).child(head.child(failure(g.status, t)));
+  if (g.folded && g.failed && !g.refreshing) return v_flex().flex_none().gap(8).child(head.child(failure(g.status, t)));
   head.w_full().child(div().flex_1().min_w(0))
-    .when(g.failed || g.active !== true, (e) => e.child(div().min_w(0).truncate().text_size(11).text_color(g.failed ? levelColor("hot", t) : t.dim).child(g.status)));
+    .when(g.refreshing || g.failed || g.active !== true, (e) => e.child(div().min_w(0).truncate().text_size(11)
+      .text_color(g.failed && !g.refreshing ? levelColor("hot", t) : t.dim).child(g.refreshing ? REFRESHING : g.status)));
   if (g.folded) return v_flex().flex_none().gap(8).child(head);
   return v_flex().flex_none().gap(8).child(head).children(groupBody(g, panel));
 }
@@ -83,7 +85,7 @@ export function limitsGroup(g, arrows, panel) {
   if (!s) return groupWithoutSummary(g, head, panel);
   const { t } = panel;
   return v_flex().flex_none().gap(8).child(head
-    .child(g.failed ? failure(g.status, t) : rightLabel(g.foldedLabel ?? s.long, t))
+    .child(g.refreshing ? rightLabel(REFRESHING, t) : g.failed ? failure(g.status, t) : rightLabel(g.foldedLabel ?? s.long, t))
     .child(foldedNumbers(g, s, panel)));
 }
 
@@ -93,7 +95,7 @@ export function spendLine(g, t) {
   return h_flex().flex_none().gap(6).items_center().opacity(g.dim && !g.failed ? DIMMED : 1)
     .child(providerIcon(g.providerId, g.icon, t.foreground))
     .child(div().flex_none().font_semibold().child(g.name))
-    .child(g.failed ? failure(g.status, t) : rightLabel("Tokens today / 7d", t))
+    .child(g.refreshing ? rightLabel(REFRESHING, t) : g.failed ? failure(g.status, t) : rightLabel("Tokens today / 7d", t))
     .child(h_flex().gap(8).items_center().flex_none()
       .child(numberCell(PERCENT_COLUMN_W, g.today ?? NO_READING).opacity(opacity).text_color(g.today == null ? sub : t.foreground))
       .child(numberCell(LEFT_COLUMN_W, g.week ?? NO_READING).opacity(opacity).text_color(g.week == null ? sub : t.muted)));
