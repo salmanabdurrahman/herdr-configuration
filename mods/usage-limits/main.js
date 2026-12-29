@@ -25,13 +25,20 @@ let routerResult = null;
 const agyAccount = () => shared(KEY_AGY_ACCOUNTS)?.activeEmail ?? null;
 const due = (id, observedAt, now) => now - Math.max(attempts.get(id) ?? -Infinity, observedAt ?? -Infinity) >= FETCH_EVERY_S;
 
-function findBlock(node, id) {
-  if (node?.id === id) return node;
+function dockPath(node, id) {
+  const content = node?.content;
+  if (content?.mod === "usage-limits" && content.props?.page === "panel"
+    && (id == null || node.id === id)) return [node];
   for (const child of node?.children ?? []) {
-    const found = findBlock(child, id);
-    if (found) return found;
+    const path = dockPath(child, id);
+    if (path) return [node, ...path];
   }
   return null;
+}
+
+function dockVisible(path) {
+  return path?.every((node, i) => !node.hidden && (node.type !== "stack"
+    || (node.active ?? node.children?.[0]?.id) === path[i + 1]?.id)) ?? false;
 }
 
 export default class UsageLimits extends View {
@@ -63,10 +70,13 @@ export default class UsageLimits extends View {
   }
 
   usageVisible() {
-    if (!this.docked) return this.usageOpen;
     const p = props();
-    const stack = findBlock(layout(), p.stack);
-    return Boolean(stack && !stack.hidden && stack.active === p.child);
+    if (!this.docked) return this.usageOpen && !this.dockCommand(p);
+    return dockVisible(dockPath(layout(), p?.child));
+  }
+
+  dockCommand(p) {
+    return p?.panelCommand && dockPath(layout(), p.child) ? p.panelCommand : undefined;
   }
 
   canRefresh() {
@@ -201,11 +211,13 @@ export default class UsageLimits extends View {
     if (this.docked) return this.drawPanel(t, prefs);
     const model = barModel(this.visibleStates(), prefs, nowS(), this.providers);
     const room = this.width ? this.width / settings().zoom - BAR_PADDING_W : Infinity;
+    const panelCommand = this.dockCommand(props());
+    const open = !panelCommand && this.usageOpen;
     return statusBar({
       model, density: chooseDensity(model, room, prefs.showBars), border: props()?.border,
-      onResize: this.act.resize, open: this.usageOpen, panelCommand: props()?.panelCommand,
+      onResize: this.act.resize, open, panelCommand,
       onOpen: (open, cx) => this.setUsageOpen(open, cx),
-      panel: this.usageOpen ? this.drawPanel(t, prefs) : null,
+      panel: open ? this.drawPanel(t, prefs) : null,
     }, t);
   }
 }

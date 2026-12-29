@@ -150,7 +150,6 @@
                     "mod": "usage-limits",
                     "props": {
                       "page": "panel",
-                      "stack": "panel",
                       "child": "usage-panel"
                     }
                   }
@@ -168,7 +167,8 @@
           "content": {
             "mod": "usage-limits",
             "props": {
-              "panelCommand": "2code.toggleUsage"
+              "panelCommand": "2code.toggleUsage",
+              "child": "usage-panel"
             }
           }
         }
