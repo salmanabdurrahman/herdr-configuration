@@ -1,6 +1,6 @@
 // Read-only Changes and History, with unified/split diffs and local review notes.
-import { div, image } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, Scrollbar, v_virtual_list } from "gpui-base";
+import { div, image, list } from "gpui-kit";
+import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
 import { props, theme, settings, shared, setShared, appHome, openOverlay, closeOverlay } from "herdr";
 import { t } from "../lib/i18n.js";
 import { git, here } from "../lib/git.js";
@@ -197,25 +197,29 @@ export class Diff {
 
   // ---- drawing ----
 
+  diffHeading(text, th) {
+    return div().w_full().min_w(0).px(10).min_h(ROW).flex_none().whitespace_normal().bg(th.raised).text_color(th.muted).child(text);
+  }
+
   lineRow(r, th, selected) {
-    if (r.kind === "@" || r.kind === "") return div().w_full().px(10).h(ROW).flex_none().truncate().bg(th.raised).text_color(th.muted).child(r.text);
-    return h_flex().w_full().h(ROW).flex_none().gap(8).cursor_pointer()
+    if (r.kind === "@" || r.kind === "") return this.diffHeading(r.text, th);
+    return h_flex().w_full().min_h(ROW).flex_none().gap(8).items_start().cursor_pointer()
       .when(r.kind === "+", (e) => e.bg(alpha(th.ansi2, "18"))).when(r.kind === "-", (e) => e.bg(alpha(th.ansi1, "18")))
       .when(selected, (e) => e.bg(th.selection))
       .child(div().w(36).flex_none().text_right().text_color(th.dim).child(r.old === undefined ? "" : String(r.old)))
       .child(div().w(36).flex_none().text_right().text_color(th.dim).child(r.new === undefined ? "" : String(r.new)))
       .child(div().w(10).flex_none().text_color(th.dim).child(r.kind === " " ? "" : r.kind))
-      .child(div().flex_1().min_w(0).whitespace_nowrap().child(r.text));
+      .child(div().flex_1().min_w(0).whitespace_normal().child(r.text));
   }
 
   splitCell(r, side, th) {
-    if (!r) return div().flex_1().min_w(0).h_full().bg(alpha(th.raised, "80"));
+    if (!r) return div().flex_1().min_w(0).bg(alpha(th.raised, "80"));
     const num = side === "left" ? r.old : r.new;
     const mark = side === "left" ? r.kind === "-" : r.kind === "+";
-    return h_flex().flex_1().min_w(0).h_full().gap(8).overflow_hidden()
+    return h_flex().flex_1().min_w(0).gap(8).items_start()
       .when(mark, (e) => e.bg(alpha(side === "left" ? th.ansi1 : th.ansi2, "18")))
       .child(div().w(36).flex_none().text_right().text_color(th.dim).child(num === undefined ? "" : String(num)))
-      .child(div().flex_1().min_w(0).whitespace_nowrap().child(r.text));
+      .child(div().flex_1().min_w(0).whitespace_normal().child(r.text));
   }
 
   diffBody(th, width, compact) {
@@ -241,12 +245,17 @@ export class Diff {
       .when(Boolean(this.note) && !this.images, (el) => el.child(div().p(16).text_color(th.dim).child(this.note)))
       .when(!this.note, (el) => el.child(div().flex_1().min_h(0).relative().font_family(font).text_size(12)
         .child(this.view === "split"
-          ? v_virtual_list("diff-split", this.split.length, ROW, (i) => `s:${i}`, (range) => this.split.slice(range.start, range.end).map((x) =>
-            x.hunk ? div().w_full().px(10).h(ROW).flex_none().truncate().bg(th.raised).text_color(th.dim).child(x.hunk.text)
-              : h_flex().w_full().h(ROW).flex_none().child(this.splitCell(x.left, "left", th)).child(div().w(1).h_full().bg(th.border)).child(this.splitCell(x.right, "right", th)))).absolute().inset_0()
-          // Nested flex leaves size_full() with no height here; pin to the box instead.
-          : div().id("diff-x").absolute().inset_0().overflow_x_scrollbar().child(div().w_full().min_w(Math.max(400, ...this.rows.map((r) => r.text.length * 7.3 + 120))).h_full()
-            .child(v_virtual_list("diff-unified", this.rows.length, ROW, (i) => `u:${i}`, (range) => this.rows.slice(range.start, range.end).map((r) => this.lineRow(r, th, inSel(r)))).on_item_click((key, cx) => this.selectKey(key, cx)).size_full())))
+          ? list("diff-split", this.split.length, (i) => `s:${i}`, (i) => {
+            const row = this.split[i];
+            return row.hunk ? this.diffHeading(row.hunk.text, th)
+              : h_flex().w_full().min_h(ROW).flex_none().items_stretch()
+                .child(this.splitCell(row.left, "left", th))
+                .child(div().w(1).flex_none().bg(th.border))
+                .child(this.splitCell(row.right, "right", th));
+          }).absolute().inset_0()
+          // Measure each logical line so wrapping keeps its review selection key.
+          : list("diff-unified", this.rows.length, (i) => `u:${i}`, (i) => this.lineRow(this.rows[i], th, inSel(this.rows[i])))
+            .on_item_click((key, cx) => this.selectKey(key, cx)).absolute().inset_0())
         .child(Scrollbar.vertical(this.view === "split" ? "diff-split" : "diff-unified").viewport_from_layout().absolute().inset_0())))
       .when(this.view === "split" && this.rows.length > 0, (el) => el.child(div().px(12).py(8).border_t(1).border_color(th.border)
         .text_size(11).text_color(th.muted).child(t("commentInUnified"))))
