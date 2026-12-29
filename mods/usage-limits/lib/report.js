@@ -3,7 +3,7 @@ export function makeWindow({ id, short, long, percent, resetsAt = null, duration
     id,
     short,
     long: long ?? short,
-    percent: Math.round(Number(percent)),
+    percent: Number(percent),
     resetsAt: resetsAt == null ? null : Math.floor(Number(resetsAt)),
     durationSec,
     ...(offBarByDefault ? { offBarByDefault: true } : {}),

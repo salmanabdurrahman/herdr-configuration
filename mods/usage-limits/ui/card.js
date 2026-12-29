@@ -65,7 +65,8 @@ function foldedNumbers(g, s, { t, docked, width }) {
   const sub = g.dim ? t.muted : t.dim;
   return h_flex().gap(8).items_center().flex_none()
     .when(!g.failed && (!docked || !width || width >= 260), (e) => e.child(div().opacity(opacity).child(usageBar(FOLDED_BAR_W, s.fill, s.tick, levelColor(s.level, t), t))))
-    .child(numberCell(PERCENT_COLUMN_W, s.percent).opacity(opacity).text_color(limitNumberColor(s.level, s.percent, t)))
+    .child(numberCell(PERCENT_COLUMN_W, s.percent).opacity(opacity).text_color(limitNumberColor(s.level, s.percent, t))
+      .when(Boolean(s.hint), (el) => el.tooltip(s.hint)))
     .child(numberCell(LEFT_COLUMN_W, s.left).opacity(opacity).text_size(11).text_color(sub));
 }
 

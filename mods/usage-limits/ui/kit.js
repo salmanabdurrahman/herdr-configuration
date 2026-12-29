@@ -30,7 +30,7 @@ export function sessionNumberColor(level, text, t) {
   return text === NO_READING ? t.dim : t.foreground;
 }
 
-export const limitNumberColor = (level, text, t) => (text === NO_READING ? t.dim : levelColor(level, t));
+export const limitNumberColor = (level, text, t) => (text === NO_READING ? t.dim : level === "ok" ? t.foreground : levelColor(level, t));
 
 export function usageBar(width, fill, tick, color, t) {
   return div().relative().w(width).h(4).rounded(2).bg(t.border).flex_none()

@@ -1,22 +1,23 @@
-const PAD = (value) => String(value).padStart(2, "0");
-
-/** "84%" — quota left, rounded down so a full bar never reads 100% early. */
+/** Quota left, without rounding a partial reading to either endpoint. */
 export function percentLeft(fraction) {
   if (!Number.isFinite(fraction)) return "—";
   const left = Math.max(0, Math.min(1, fraction)) * 100;
-  return `${left >= 99.5 ? 100 : Math.floor(left)}%`;
+  if (left === 0) return "Limit reached";
+  if (left === 100) return "100% left";
+  return left < 1 ? "<1% left" : `${Math.min(99, Math.floor(left + 1e-9))}% left`;
 }
 
-/** "6d 20h", "1h 01m", "4m" — how long until a bucket refills. */
+/** "6d 20h", "1h 1m", "4m" — how long until a bucket refills. */
 export function untilReset(reset, now = Date.now()) {
   if (!reset) return "";
   const then = Date.parse(reset);
   if (!Number.isFinite(then)) return "";
-  const minutes = Math.round((then - now) / 60_000);
-  if (minutes <= 0) return "now";
+  const minutes = Math.floor((then - now) / 60_000);
+  if (then <= now) return "now";
+  if (minutes === 0) return "<1m";
   if (minutes < 60) return `${minutes}m`;
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ${PAD(minutes % 60)}m`;
+  if (hours < 24) return `${hours}h ${minutes % 60}m`;
   return `${Math.floor(hours / 24)}d ${hours % 24}h`;
 }
 
@@ -43,8 +44,8 @@ export function quotaSummary(buckets) {
 /** Where a row's color comes from, so a nearly spent bucket reads before its number does. */
 export function quotaTone(fraction) {
   if (!Number.isFinite(fraction)) return "muted";
-  if (fraction <= 0.05) return "blocked";
-  if (fraction <= 0.25) return "warning";
+  if (fraction <= 0.10) return "blocked";
+  if (fraction <= 0.30) return "warning";
   return "muted";
 }
 

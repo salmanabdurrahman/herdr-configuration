@@ -19,6 +19,14 @@ export function tokens(n) {
   return `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M`;
 }
 
+export function quotaPercent(value, remaining) {
+  if (!Number.isFinite(value)) return "—";
+  if (value <= 0) return "0%";
+  if (value >= 100) return "100%";
+  if (value < 1) return "<1%";
+  return `${remaining ? Math.min(99, Math.floor(value + 1e-9)) : Math.min(99, Math.ceil(value - 1e-9))}%`;
+}
+
 export function level(percent) {
   if (percent >= HOT) return "hot";
   if (percent >= WARN) return "warn";

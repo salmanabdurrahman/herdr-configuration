@@ -1,4 +1,4 @@
-import { timeLeft, level, pace, ago, tokens } from "./format.js";
+import { timeLeft, level, pace, ago, tokens, quotaPercent } from "./format.js";
 import { isShown, inPanel, isFolded, spendOnBar, effectivePrefs } from "./prefs.js";
 import { PROVIDERS } from "../providers/index.js";
 
@@ -9,7 +9,7 @@ const LOADING_MARK = "…";
 
 export const DENSITY = { FULL: 0, NO_BARS: 1, NO_LABELS: 2, BRIEF: 3 };
 
-const fillOf = (percent) => Math.min(1, Math.max(0, percent / 100));
+const fillOf = (percent) => Number.isFinite(percent) ? Math.min(1, Math.max(0, percent / 100)) : 0;
 const shownPercent = (w, showRemaining) => (showRemaining ? Math.max(0, 100 - w.percent) : w.percent);
 const shownTick = (p, showRemaining) => (!p ? null : showRemaining ? 1 - p.elapsed : p.elapsed);
 const passed = (w, now) => w.resetsAt != null && w.resetsAt <= now;
@@ -24,12 +24,14 @@ export function segmentView(w, now, showResetTime = false, showRemaining = false
   }
   const lv = level(w.percent);
   const value = shownPercent(w, showRemaining);
-  const timeToReset = w.resetsAt != null ? ` · ${timeLeft(w.resetsAt - now)}` : "";
-  const brief = `${value}%${lv !== "ok" ? timeToReset : ""}`;
+  const timeToReset = Number.isFinite(value) && w.resetsAt != null ? ` · ${timeLeft(w.resetsAt - now)}` : "";
+  const reading = quotaPercent(value, showRemaining);
+  const brief = `${reading}${lv !== "ok" ? timeToReset : ""}`;
   return {
     id: w.id,
     short: w.short,
-    text: showResetTime ? `${value}%${timeToReset}` : brief,
+    text: showResetTime ? `${reading}${timeToReset}` : brief,
+    hint: quotaHint(w, now, showRemaining),
     brief,
     level: lv,
     fill: fillOf(value),
@@ -42,14 +44,21 @@ const capitalized = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 const VERDICT = { "on pace": "you're on pace", ahead: "you're using it up too fast", under: "you have room to spare" };
 
+function quotaHint(w, now, showRemaining) {
+  const reading = quotaPercent(shownPercent(w, showRemaining), showRemaining);
+  if (reading === NO_READING) return "No reading yet";
+  const usage = w.percent >= 100 ? "Limit reached" : `${reading} ${showRemaining ? "left" : "used"}`;
+  return w.resetsAt == null ? usage : `${usage} · resets in ${timeLeft(w.resetsAt - now)}`;
+}
+
 function tickHint(percent, p, showRemaining = false) {
   if (!p) return null;
   if (showRemaining) {
     const leftTime = Math.round((1 - p.elapsed) * 100);
-    const leftQuota = Math.max(0, 100 - percent);
-    return `Tick: ${leftTime}% of the time is left.\nYou have ${leftQuota}% left, so ${VERDICT[p.verdict]}.`;
+    const leftQuota = quotaPercent(100 - percent, true);
+    return `Tick: ${leftTime}% of the time is left.\nYou have ${leftQuota} left, so ${VERDICT[p.verdict]}.`;
   }
-  return `Tick: ${Math.round(p.elapsed * 100)}% of the time has passed.\nYou've used ${percent}%, so ${VERDICT[p.verdict]}.`;
+  return `Tick: ${Math.round(p.elapsed * 100)}% of the time has passed.\nYou've used ${quotaPercent(percent, false)}, so ${VERDICT[p.verdict]}.`;
 }
 
 function cardRow(w, now, showRemaining = false) {
@@ -61,13 +70,13 @@ function cardRow(w, now, showRemaining = false) {
   return {
     id: w.id,
     long: w.long,
-    percent: `${value}%`,
+    percent: quotaPercent(value, showRemaining),
     level: level(w.percent),
     fill: fillOf(value),
     tick: shownTick(p, showRemaining),
-    hint: tickHint(w.percent, p, showRemaining),
-    left: w.resetsAt != null ? timeLeft(w.resetsAt - now) : "",
-    detail: "",
+    hint: [quotaHint(w, now, showRemaining), tickHint(w.percent, p, showRemaining)].filter(Boolean).join("\n"),
+    left: Number.isFinite(value) && w.resetsAt != null ? timeLeft(w.resetsAt - now) : "",
+    detail: !Number.isFinite(value) ? "No reading yet" : w.percent >= 100 ? "Limit reached" : "",
   };
 }
 

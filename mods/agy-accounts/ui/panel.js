@@ -29,27 +29,23 @@ function button({ id, label, on, t, tone = "foreground", primary = false, disabl
   return on ? el.on_click((_e, clickCx) => { clickCx.stop_propagation(); on(clickCx); }) : el;
 }
 
-function quotaFragment(bucket, now) {
-  if (!bucket) return null;
-  const left = untilReset(bucket.reset, now);
-  return `${bucket.window === "weekly" ? "weekly" : "5h"} ${percentLeft(bucket.remaining)}${left ? ` · ${left}` : ""}`;
-}
-
-function quotaText(buckets, now) {
+function quotaRows(buckets, now, t) {
   const { weekly, rolling, other } = quotaSummary(buckets);
-  const parts = [quotaFragment(rolling, now), quotaFragment(weekly, now)].filter(Boolean);
-  if (!parts.length) {
-    return other.length ? other.map((bucket) => `${percentLeft(bucket.remaining)} left`).join(" · ") : "no quota reading yet";
-  }
-  return parts.join("   ·   ");
-}
-
-function quotaToneFor(buckets) {
-  const { weekly, rolling } = quotaSummary(buckets);
-  const worst = [weekly, rolling].filter(Boolean).map((bucket) => quotaTone(bucket.remaining));
-  if (worst.includes("blocked")) return "blocked";
-  if (worst.includes("warning")) return "working";
-  return "muted";
+  const primary = [rolling, weekly].filter(Boolean);
+  const shown = primary.length ? primary : other;
+  return v_flex().min_w(0).gap(2).text_color(t.muted)
+    .when(!shown.length, (el) => el.child(div().text_color(t.dim).child("No reading yet")))
+    .children(shown.map((bucket) => {
+      const tone = quotaTone(bucket.remaining);
+      const color = tone === "blocked" ? (t.ansi1 ?? t.blocked)
+        : tone === "warning" ? (t.ansi3 ?? t.done) : t.foreground;
+      const left = untilReset(bucket.reset, now);
+      const label = bucket.window === "weekly" ? "Weekly" : bucket.window === "5h" ? "5h" : bucket.label ?? "Quota";
+      return h_flex().gap(5).items_center().flex_wrap()
+        .child(div().child(label))
+        .child(div().text_color(Number.isFinite(bucket.remaining) ? color : t.dim).child(percentLeft(bucket.remaining)))
+        .when(Boolean(left), (el) => el.child(div().text_color(t.dim).child(left === "now" ? "reset due" : `resets in ${left}`)));
+    }));
 }
 
 function header(model, t, act) {
@@ -83,9 +79,9 @@ function activeCard(model, t) {
   const active = model.active;
   const usage = model.usage;
   const buckets = usage?.ok ? usage.buckets : active?.quota?.buckets ?? null;
-  const line = quotaText(buckets, model.now);
-  const tone = quotaToneFor(buckets ?? []);
-  const updated = usage?.ok ? sinceLabel(usage.at, model.now) : active?.quota?.at ? sinceLabel(active.quota.at, model.now) : "never";
+  const updated = model.busy === "refresh" ? "Refreshing…"
+    : usage?.ok ? `Updated ${sinceLabel(usage.at, model.now)}`
+    : active?.quota?.at ? `Cached · ${sinceLabel(active.quota.at, model.now)}` : "";
   return v_flex()
     .flex_none()
     .w_full()
@@ -101,7 +97,7 @@ function activeCard(model, t) {
         .justify_between()
         .w_full()
         .child(div().text_size(11).text_color(t.muted).child("SIGNED IN"))
-        .child(div().text_size(11).text_color(t.muted).child(`quota ${updated}`)),
+        .child(div().text_size(11).text_color(t.muted).child(updated)),
     )
     .child(
       div()
@@ -111,7 +107,7 @@ function activeCard(model, t) {
         .truncate()
         .child(active?.email ?? (model.supported ? (model.signedOut ? "signed out" : "reading agy's login…") : "macOS keychain only")),
     )
-    .child(div().text_size(12).text_color(toneColor(t, tone)).child(line))
+    .child(quotaRows(buckets, model.now, t).text_size(12))
     .when(Boolean(active?.account), (card) =>
       card.child(div().text_size(11).text_color(t.dim).child(`keychain: gemini / ${active.account}`)),
     )
@@ -127,9 +123,6 @@ function activeCard(model, t) {
 function accountRow(account, model, t, act) {
   const active = Boolean(model.active?.slug && model.active.slug === account.slug);
   const buckets = account.quota?.buckets ?? [];
-  const sub = account.quota?.at
-    ? `${quotaText(buckets, model.now)}   ·   seen ${sinceLabel(account.quota.at, model.now)}`
-    : "quota unknown until this account is used once";
   let row = h_flex()
     .id(`account-${account.slug}`)
     .flex_none()
@@ -161,7 +154,8 @@ function accountRow(account, model, t, act) {
         .min_w(0)
         .gap(1)
         .child(div().text_size(13).text_color(t.foreground).truncate().child(account.email ?? account.slug))
-        .child(div().text_size(11).text_color(t.muted).truncate().child(sub)),
+        .child(quotaRows(buckets, model.now, t).text_size(11))
+        .when(Boolean(account.quota?.at), (el) => el.child(div().text_size(11).text_color(t.dim).child(`seen ${sinceLabel(account.quota.at, model.now)}`))),
     )
     .child(
       h_flex()
