@@ -20,6 +20,7 @@ This is the live Herdr App home on macOS and a local Git repository for personal
 | Git sidebar | [Better Changes](mods/better-changes/main.js) owns its sidebar and Git actions in `main-custom`. Do not infer its write behavior from the read-only `2code` Diff. |
 | Account management | [Antigravity Accounts](mods/agy-accounts/main.js) owns account actions; its quota panel is separate from Usage. |
 | Quota display | [Usage Limits](mods/usage-limits/main.js) owns refresh and presentation for direct accounts and 9router. Its renderers consume normalized readings rather than performing provider requests. |
+| Recorded token history | [Insights](mods/harness-insights/main.js) is a separate palette tab for local Pi and AGY history. Keep its collector read-only and fixture-test changes to accounting; do not combine its totals with quota or billing. |
 
 ## Ownership and safe scope
 

@@ -1,0 +1,8 @@
+{
+  "place": "none",
+  "title": "Insights",
+  "focusable": true,
+  "palette": [
+    { "title": "Insights", "command": "tab.new", "args": { "name": "Insights", "mod": "harness-insights" }, "words": "pi agy antigravity token history" }
+  ]
+}

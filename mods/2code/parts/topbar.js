@@ -3,7 +3,7 @@
 // middle, then the pull request, "Open in…" and the project's settings.
 import { div, svg } from "gpui-kit";
 import { Button, h_flex } from "gpui-base";
-import { run, theme, layout, setShared, shared, openOverlay, exec, window, settings } from "herdr";
+import { run, theme, layout, setShared, shared, openOverlay, exec, window, settings, panes } from "herdr";
 import { savedProjects, projectName } from "../lib/projects.js";
 import { t } from "../lib/i18n.js";
 import { repoOf, here } from "../lib/git.js";
@@ -123,6 +123,17 @@ export class Topbar {
       .child(icon("git-pull-request", 13)).child(`#${pr.number} ${t(`pr_${state}`)}`);
   }
 
+  openInsights(space) {
+    const tabs = new Set(space.tabs.map((tab) => tab.id));
+    const all = panes();
+    const dashboard = all.find((pane) => pane.mod === "harness-insights" && tabs.has(pane.tab));
+    if (!dashboard) return run("tab.new", { name: "Insights", space: space.id, mod: "harness-insights" });
+    run("tab.select", { id: dashboard.tab });
+    const zoomed = all.find((pane) => pane.tab === dashboard.tab && pane.zoomed);
+    if (zoomed && zoomed.pane !== dashboard.pane) run("pane.zoom", { pane: zoomed.pane });
+    return run("pane.focus", { pane: dashboard.pane });
+  }
+
   render(cx) {
     const th = theme();
     shared("2code.locale");
@@ -171,6 +182,10 @@ export class Topbar {
         .child(this.panelButton("files", icon("folder", 14), t("files"), th))
         .when(Boolean(find(root, "usage-panel")), (el) => el.child(this.panelButton("usage-panel",
           svg("mods/usage-limits/icons/gauge.svg").size(14).flex_none(), t("usage"), th)))
+        .when(Boolean(space), (el) => el.child(Button.new("open-insights").tab_stop(true).focus((s) => s.bg(th.selected)).flex().size(26).items_center().justify_center().rounded(6).cursor_pointer()
+          .text_color(th.muted).hover((s) => s.bg(th.hover)).on_mouse_down("left", stop)
+          .accessibility_label("Insights").tooltip("Insights").on_click(() => this.openInsights(space))
+          .child(icon("chart", 14))))
         .child(Button.new("mode-changes").tab_stop(true).focus((s) => s.bg(th.selected)).flex().h(26).px(8).gap(5).items_center().rounded(6).cursor_pointer()
           .text_color(th.muted).hover((s) => s.bg(th.hover)).on_mouse_down("left", stop)
           .accessibility_label(t("changes")).tooltip(t("changes")).on_click(() => openDiffDialog())

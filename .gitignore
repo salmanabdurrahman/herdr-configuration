@@ -91,6 +91,16 @@
 !/mods/usage-limits/helpers/opencode/
 !/mods/usage-limits/helpers/opencode/*.sql
 
+!/mods/harness-insights/
+/mods/harness-insights/**
+!/mods/harness-insights/main.js
+!/mods/harness-insights/view.js
+!/mods/harness-insights/format.js
+!/mods/harness-insights/mod.json
+!/mods/harness-insights/collect.mjs
+!/mods/harness-insights/agy.mjs
+!/mods/harness-insights/collect.test.mjs
+
 # Don't let broad source patterns pick up hidden or generated files.
 **/.*
 **/*.d.ts
