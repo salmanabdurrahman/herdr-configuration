@@ -60,6 +60,12 @@ Use [Antigravity Accounts](mods/agy-accounts/README.md) to manage AGY logins. Us
 
 - Live refresh requires Python 3 and uses only `http://127.0.0.1:20128`, with no proxy or redirects. The helper checks for one loopback-only listener owned by the current user, checks dashboard health, and rechecks the listener before login. If a check fails, the previous cached reading stays visible. These checks guard against configuration mistakes; local HTTP does not authenticate the listener. The helper uses the macOS login Keychain item `herdr-9router-dashboard`, account `9router-local`. Password and session cookie stay in helper memory; only normalized quota results are cached in Herdr shared state. The dashboard quota endpoint can refresh upstream credentials.
 
+### 9router quota labels
+
+In the 9router section, connections from the same provider appear together in slot order. Provider groups follow their first appearance in the connection list.
+
+Usage groups recognized Antigravity readings by the quota windows supplied by 9router, such as Gemini (5h) and Gemini (Weekly). Flash Image stays separate when its own window is reported. Codex shows Review and Spark only when their windows are present. Unknown windows and older cached entries keep their numbered labels until a successful reading provides a recognized key. Herdr does not infer model names from reset times or list order, or store account display names from the dashboard.
+
 ### Reading quota colors
 
 In AGY Accounts and Usage, quota colors follow the remaining amount: normal above 30%, yellow at 30% or less, and red at 10% or less. AGY Accounts labels each period separately; Usage keeps the selected left/used mode and exposes it in tooltips. A nonzero remainder below 1% shows `<1%`, not `0%`. `Limit reached` means no quota remains; missing readings and cache/refresh labels are separate. A reset less than a minute away shows `<1m`.

@@ -2,7 +2,15 @@ import { cardModel } from "./view.js";
 import { makeWindow, okReport, toEpoch, unavailableReport } from "./report.js";
 import { PROVIDERS } from "../providers/index.js";
 
-const LABELS = { session: "5-hour", weekly: "Weekly", monthly: "Monthly", "5-hour": "5-hour" };
+const LABELS = {
+  session: "5-hour", weekly: "Weekly", monthly: "Monthly", "5-hour": "5-hour",
+  review_session: "Review (5h)", review_weekly: "Review (Weekly)",
+  spark_session: "Spark (5h)", spark_weekly: "Spark (Weekly)",
+  gemini_session: "Gemini (5h)", gemini_weekly: "Gemini (Weekly)",
+  gemini_argon_session: "Gemini 4 Argon (5h)", gemini_argon_weekly: "Gemini 4 Argon (Weekly)",
+  claude_gpt_session: "Claude & GPT (5h)", claude_gpt_weekly: "Claude & GPT (Weekly)",
+  "gemini-3.1-flash-image": "Gemini 3.1 Flash Image",
+};
 const number = (n) => typeof n === "number" && Number.isFinite(n);
 
 function quotaWindow(id, raw) {
@@ -34,10 +42,20 @@ export function mergeRouterQuota(previous, current) {
 export const visibleRouterAccounts = (router) => (router?.accounts ?? []).filter(({ provider }) =>
   provider !== "openai-compatible" && !provider.startsWith("openai-compatible-"));
 
+const providerId = ({ provider }) => provider === "antigravity" ? "agy" : provider;
+
 export function routerGroups(router, now, prefs, { error, refreshing } = {}) {
-  const providers = [], states = {};
+  const accountsByProvider = new Map();
   for (const account of visibleRouterAccounts(router)) {
-    const known = PROVIDERS.find((p) => p.id === account.provider);
+    const id = providerId(account);
+    if (!accountsByProvider.has(id)) accountsByProvider.set(id, []);
+    accountsByProvider.get(id).push(account);
+  }
+  const orderedAccounts = [...accountsByProvider.values()].flatMap((accounts) => accounts.sort((a, b) => a.slot - b.slot));
+  const providers = [], states = {};
+  for (const account of orderedAccounts) {
+    const provider = providerId(account);
+    const known = PROVIDERS.find((p) => p.id === provider);
     const id = `router-${account.key ?? `${account.provider}-${account.slot}`}`;
     const name = `${known?.name ?? "9router connection"} · ${account.slot}`;
     providers.push({ id, name, icon: known?.icon ?? "mods/usage-limits/icons/gauge.svg", iconId: known?.id ?? "router" });

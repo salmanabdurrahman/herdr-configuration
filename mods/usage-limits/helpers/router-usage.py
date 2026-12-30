@@ -17,6 +17,8 @@ MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 KNOWN_PROVIDERS = {'agy', 'antigravity', 'claude', 'codex', 'opencode', 'opencode-go', 'gemini', 'copilot', 'kiro', 'qwen', 'cursor', 'kimi', 'minimax'}
 KNOWN_WINDOWS = {'session', 'weekly', 'monthly', '5-hour', '5-Hour', 'Weekly', 'Monthly',
                  'review_session', 'review_weekly', 'spark_session', 'spark_weekly'}
+AGY_WINDOWS = {'gemini_session', 'gemini_weekly', 'gemini_argon_session', 'gemini_argon_weekly',
+               'claude_gpt_session', 'claude_gpt_weekly', 'gemini-3.1-flash-image'}
 RESET_AT = re.compile(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?(?:Z|[+-]\d\d:\d\d)')
 
 
@@ -28,6 +30,34 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None
 
+
+def has_quota(window):
+    if not isinstance(window, dict) or window.get('unlimited') is True:
+        return False
+    ratio = window.get('remainingPercentage')
+    if finite(ratio):
+        return 0 <= ratio <= 100
+    total = window.get('total')
+    if not finite(total) or total <= 0:
+        return False
+    amount = window.get('remaining')
+    if not finite(amount):
+        amount = window.get('used')
+    return finite(amount) and 0 <= amount <= total
+
+
+def quota_key(provider, key, quotas, index):
+    if provider in ('agy', 'antigravity'):
+        if key in AGY_WINDOWS:
+            return key
+        # A usable session group replaces its per-model rows, not a weekly-only reading.
+        if key.startswith('gemini-') and 'image' not in key:
+            group = 'gemini_argon' if 'argon' in key else 'gemini'
+            if has_quota(quotas.get(f'{group}_session')):
+                return None
+        if key.startswith('claude-') and has_quota(quotas.get('claude_gpt_session')):
+            return None
+    return key if key in KNOWN_WINDOWS else f'window_{index}'
 
 def quota_accounts(connections, request):
     accounts, seen, labels = [], set(), {}
@@ -44,8 +74,9 @@ def quota_accounts(connections, request):
         if provider == 'openai-compatible' or provider.startswith('openai-compatible-'):
             continue
         seen.add(cid)
-        labels[provider] = labels.get(provider, 0) + 1
-        account = {'provider': provider if provider in KNOWN_PROVIDERS else 'other', 'slot': labels[provider],
+        label_provider = 'agy' if provider == 'antigravity' else provider
+        labels[label_provider] = labels.get(label_provider, 0) + 1
+        account = {'provider': provider if provider in KNOWN_PROVIDERS else 'other', 'slot': labels[label_provider],
                    'key': hashlib.sha256(cid.encode()).hexdigest()[:24], 'quotas': {}}
         accounts.append(account)
         if stopped or time.monotonic() >= deadline:
@@ -65,12 +96,13 @@ def quota_accounts(connections, request):
             if isinstance(quotas, dict) and quotas:
                 # Keep only the numeric window fields needed by the cards.
                 account['quotas'] = {
-                    (key if key in KNOWN_WINDOWS else f'window_{index}'): {field: value for field, value in window.items() if (
+                    label: {field: value for field, value in window.items() if (
                         field in ('used', 'remaining', 'total', 'remainingPercentage') and finite(value)
                         or field == 'resetAt' and (finite(value) or isinstance(value, str) and bool(RESET_AT.fullmatch(value)))
                         or field == 'unlimited' and type(value) is bool
                     )}
                     for index, (key, window) in enumerate(quotas.items(), 1) if isinstance(window, dict)
+                    if (label := quota_key(provider, key, quotas, index)) is not None
                 }
                 if account['quotas']:
                     account['observedAt'] = int(time.time())
