@@ -10,6 +10,8 @@ Run `rtk proxy herdr-app check <mod-directory>` for each affected mod. This chec
 
 ## Projects, panes, and keyboard controls
 
+- In the expanded `2code` sidebar, check that consecutive project groups have extra space between them while terminal rows within a project stay compact. Fold the sidebar to its compact rail and confirm its icon spacing is unchanged.
+
 - In `2code`, use the `+` beside an open project: expect one new terminal tab in that space and no popup. Try a saved project with no open space: expect one space and one terminal. Using `+` again should reuse that space. Confirm the top tab strip shows **New Terminal** without a template dropdown.
 
 - In `2code` and `main-custom`, split a tab and zoom and unzoom a pane in Paper and Graphite. The tab indicator should appear only while the pane is zoomed. In `2code`, request close on a zoomed editor with unsaved changes and cancel; the tab and file should remain unchanged. Request close again and save; only the editor tab should close, and the draft should be written to its file.
